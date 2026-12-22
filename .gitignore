@@ -30,3 +30,6 @@
 *.exe
 *.out
 *.app
+
+# Thu muc build (CMake, clangd)
+build/
