@@ -33,3 +33,7 @@
 
 # Thu muc build (CMake, clangd)
 build/
+
+# Ghi chu rieng, khong dua len repo
+GIAITHICH.md
+HUONGDAN.md
