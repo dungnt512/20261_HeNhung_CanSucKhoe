@@ -155,7 +155,7 @@ kg → g → lbs → kg → ...
 
 ### 8. RTC tích hợp
 
-Dự án dùng RTC trong STM32F429, không cần module ngoài. RTC hiện chạy bằng dao động nội LSI. Giờ được đặt bằng lệnh `T` hoặc script `datgio.ps1` lấy giờ của máy tính.
+Dự án dùng RTC trong STM32F429, không cần module ngoài. RTC hiện chạy bằng dao động nội LSI. Tần số LSI mỗi chip một khác nên chương trình tự đo LSI theo thạch anh 8 MHz (dùng TIM5) rồi chỉnh bộ chia của RTC, khi bật máy và khi đặt giờ. Giờ được đặt bằng lệnh `T` hoặc script `datgio.ps1` lấy giờ của máy tính.
 
 ## TÍCH HỢP HỆ THỐNG
 
@@ -279,11 +279,11 @@ Các hàm nằm trong file [`Core/Src/app.c`](Core/Src/app.c). File `main.c` do 
 /*
   static void Lcd_Line(int row, const char *text, uint16_t color)
 
-  . MỤC ĐÍCH: Ghi giá trị của một dòng trên LCD (ngày, giờ, cân nặng,
-      mã thẻ, trạng thái, nút B1). Tiêu đề và nhãn do Lcd_Frame() vẽ một lần.
+  . MỤC ĐÍCH: Ghi giá trị của một dòng trên LCD (ngày giờ, cân nặng,
+      mã thẻ, trạng thái, đơn vị). Tiêu đề và nhãn do Lcd_Frame() vẽ một lần.
 
   . THAM SỐ:
-      - Input: int row - Dòng (0-5); const char *text - Nội dung;
+      - Input: int row - Dòng (0-4); const char *text - Nội dung;
                uint16_t color - Màu chữ
       - Output: Không có (void)
 
@@ -383,7 +383,7 @@ Các hàm nằm trong file [`Core/Src/app.c`](Core/Src/app.c). File `main.c` do 
       - Output: char *status - Thông báo hiện trên LCD
 
   . HOẠT ĐỘNG/CHỨC NĂNG: Tạo bản ghi, tìm lần cân trước, ghi vào Flash,
-      gửi về PC, rồi tạo thông báo chênh lệch.
+      gửi về PC. Chênh lệch hiện theo đơn vị đang chọn, đổi theo khi nhấn B1.
 */
 ```
 
@@ -418,7 +418,24 @@ Các hàm nằm trong file [`Core/Src/app.c`](Core/Src/app.c). File `main.c` do 
       thanh ghi backup để khi RESET không bị đặt lại giờ mặc định.
 */
 ```
-5.3. Hàm Command_Poll()
+5.3. Hàm Lsi_Calibrate()
+```c
+/*
+  static void Lsi_Calibrate(uint32_t tolerance)
+
+  . MỤC ĐÍCH: Giảm sai số đồng hồ khi RTC chạy bằng LSI.
+
+  . THAM SỐ:
+      - Input: uint32_t tolerance - Độ lệch bộ chia được bỏ qua
+      - Output: Không có (void)
+
+  . HOẠT ĐỘNG/CHỨC NĂNG:
+      - Lsi_Measure() dùng TIM5 kênh 4 đo 8000 chu kỳ LSI để tính tần số.
+      - Đặt bộ chia sao cho 1 giây = 2 * (sync + 1) chu kỳ LSI.
+      - Bỏ qua nếu RTC đã dùng thạch anh LSE.
+*/
+```
+5.4. Hàm Command_Poll()
 ```c
 /*
   static void Command_Poll(void)

@@ -124,6 +124,29 @@ static void Format_Weight(char *out, size_t n, int32_t g)
   }
 }
 
+// Chenh lech co dau, cung don vi va cach lam tron voi so can
+static void Format_Diff(char *out, size_t n, int32_t g)
+{
+  char w[20];
+  Format_Weight(w, sizeof w, abs(g));
+  snprintf(out, n, "%c%s", g < 0 ? '-' : '+', w);
+}
+
+// LED theo don vi: kg/lbs duoi 10 hien 1 so le; g chi hien duoc den 99
+static void Led_Show(int32_t g)
+{
+  if (g < 0) g = 0;
+  if (unit == U_G) {
+    led_dp = 0;
+    led_kg = g;
+  } else {
+    int32_t v10 = unit == U_KG ? (g + 50) / 100
+                : (int32_t)(((int64_t)g * 1000000 + 22679618) / 45359237);
+    led_dp = v10 < 100;
+    led_kg = led_dp ? v10 : (v10 + 5) / 10;
+  }
+}
+
 #define LCD_LABEL_X   10         // cot nhan
 #define LCD_VALUE_X   122        // cot gia tri, moi dong thang hang tai day
 #define LCD_VALUE_W   192
@@ -159,15 +182,16 @@ static void Lcd_Text(int x, int y, int w, const char *text, const uint8_t *font,
   }
 }
 
-// Cac dong: 0 ngay, 1 gio, 2 can nang, 3 ma the, 4 trang thai, 5 nut B1
-#define LCD_ROWS      6
-#define LCD_ROW_BIG   2          // dong so can, dung chu lon
-static const uint8_t lcd_y[LCD_ROWS] = { 38, 63, 88, 138, 166, 204 };
+// Cac dong: 0 ngay gio, 1 can nang, 2 ma the, 3 trang thai, 4 don vi
+#define LCD_ROWS      5
+#define LCD_ROW_TIME  0          // chu nho cho vua ca ngay lan gio phut giay
+#define LCD_ROW_BIG   1          // so can, dung chu lon
+static const uint8_t lcd_y[LCD_ROWS] = { 42, 74, 128, 164, 204 };
 
 // Phan co dinh: tieu de va nhan cua tung dong, chi ve mot lan
 static void Lcd_Frame(void)
 {
-  static const char *const label[LCD_ROWS] = { "Ngay:", "Gio:", "Can nang:", "Ma the:", "Trang thai:", "Nut B1:" };
+  static const char *const label[LCD_ROWS] = { "Ngay gio:", "Can nang:", "Ma the:", "Trang thai:", "Don vi:" };
   static const char title[] = "CAN SUC KHOE";
 
   ILI9341_FillScreen(WHITE);
@@ -187,7 +211,9 @@ static void Lcd_Line(int row, const char *text, uint16_t color)
   static char old[LCD_ROWS][40];
   if (strcmp(old[row], text) == 0) return;
   snprintf(old[row], sizeof old[row], "%s", text);
-  Lcd_Text(LCD_VALUE_X, lcd_y[row], LCD_VALUE_W, text, row == LCD_ROW_BIG ? FONT_BIG : FONT_BOLD, color, WHITE);
+  const uint8_t *font = row == LCD_ROW_BIG ? FONT_BIG : row == LCD_ROW_TIME ? FONT_SMALL : FONT_BOLD;
+  int y = lcd_y[row] + (row == LCD_ROW_TIME ? 1 : 0);       // chu nho: ha xuong cho thang chan voi nhan
+  Lcd_Text(LCD_VALUE_X, y, LCD_VALUE_W, text, font, color, WHITE);
 }
 
 // RFID
@@ -308,6 +334,66 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *h)
   HAL_UART_Receive_IT(h, &rx_byte, 1);          // loi duong truyen: nhan tiep
 }
 
+// Do tan so LSI (Hz) theo thach anh 8 MHz: TIM5 kenh 4 noi san voi LSI ben trong chip.
+// Mat khoang 0.25 giay. Tra ve 0 neu do loi
+static uint32_t Lsi_Measure(void)
+{
+  enum { CAPTURES = 1000 };                      // moi lan bat cach nhau 8 chu ky LSI
+  uint32_t first = 0, last = 0, start = HAL_GetTick();
+  int n = 0;
+
+  __HAL_RCC_TIM5_CLK_ENABLE();
+  TIM5->CR1   = 0;
+  TIM5->CCER  = 0;
+  TIM5->PSC   = 0;
+  TIM5->ARR   = 0xFFFFFFFFu;
+  TIM5->OR    = TIM_OR_TI4_RMP_0;                // dau vao kenh 4 = LSI
+  TIM5->CCMR2 = TIM_CCMR2_CC4S_0 | TIM_CCMR2_IC4PSC;
+  TIM5->CCER  = TIM_CCER_CC4E;
+  TIM5->EGR   = TIM_EGR_UG;
+  TIM5->SR    = 0;
+  TIM5->CR1   = TIM_CR1_CEN;
+
+  while (n <= CAPTURES && HAL_GetTick() - start < 1000) {
+    if (!(TIM5->SR & TIM_SR_CC4IF)) continue;
+    last = TIM5->CCR4;
+    if (n++ == 0) first = last;
+  }
+  int missed = (TIM5->SR & TIM_SR_CC4OF) != 0;   // bo lo mot lan bat thi so do sai
+  TIM5->CR1 = 0;
+  __HAL_RCC_TIM5_CLK_DISABLE();
+  if (n <= CAPTURES || missed) return 0;
+
+  uint32_t timer_hz = HAL_RCC_GetPCLK1Freq() * 2;   // APB1 chia 4 nen timer chay gap doi
+  return (uint32_t)((uint64_t)timer_hz * 8 * CAPTURES / (last - first));
+}
+
+// Chinh bo chia RTC theo LSI thuc te. LSI moi chip mot khac (17-47 kHz), bo chia mac dinh
+// lai tinh cho 32768 Hz. Ghi bo chia lam mat phan le cua giay, nen chi ghi khi lech
+// qua tolerance (don vi 1/16000)
+static void Lsi_Calibrate(uint32_t tolerance)
+{
+  if (__HAL_RCC_GET_RTC_SOURCE() != RCC_RTCCLKSOURCE_LSI) return;   // da dung thach anh LSE
+  uint32_t hz = Lsi_Measure();
+  if (hz < 15000 || hz > 60000) { Pc_Print("Khong do duoc LSI\r\n"); return; }
+
+  uint32_t sync = (hz + 1) / 2 - 1;              // 1 giay = 2 * (sync + 1) chu ky LSI
+  uint32_t old  = RTC->PRER;
+  int32_t  diff = (int32_t)(old & RTC_PRER_PREDIV_S) - (int32_t)sync;
+  if ((old >> RTC_PRER_PREDIV_A_Pos) != 1 || (uint32_t)abs(diff) > tolerance) {
+    __HAL_RTC_WRITEPROTECTION_DISABLE(&hrtc);
+    if (RTC_EnterInitMode(&hrtc) == HAL_OK) {
+      RTC->PRER = sync;
+      RTC->PRER |= 1u << RTC_PRER_PREDIV_A_Pos;
+    }
+    RTC_ExitInitMode(&hrtc);
+    __HAL_RTC_WRITEPROTECTION_ENABLE(&hrtc);
+  }
+  char s[32];
+  snprintf(s, sizeof s, "LSI = %lu Hz\r\n", (unsigned long)hz);
+  Pc_Print(s);
+}
+
 static void Set_Time(const char *s)
 {
   int v[6];
@@ -317,6 +403,7 @@ static void Set_Time(const char *s)
     Pc_Print("Ngay gio khong hop le\r\n");
     return;
   }
+  Lsi_Calibrate(0);                              // chip da nong deu: do lai truoc khi dat gio
   RTC_TimeTypeDef t = { .Hours = v[3], .Minutes = v[4], .Seconds = v[5] };
   RTC_DateTypeDef d = { .Year = v[0], .Month = v[1], .Date = v[2], .WeekDay = RTC_WEEKDAY_MONDAY };
   if (HAL_RTC_SetTime(&hrtc, &t, RTC_FORMAT_BIN) != HAL_OK ||
@@ -403,18 +490,22 @@ static void Command_Poll(void)
 // }
 
 // app.c
+static int32_t saved_diff;       // chenh lech lan luu gan nhat (gram)
+static int     show_diff;        // 1 = trang thai dang hien chenh lech, doi theo don vi
+
 static void Save_Weighing(char *status, size_t n)
 {
   Record r = { .grams = weight_g, .magic = REC_MAGIC };
   memcpy(r.uid, card, 4);
   Now(&r);
   const Record *prev = History_Last(card);      // tim truoc khi ghi ban moi
-  long diff = prev ? (long)(r.grams - prev->grams) : 0;
+  saved_diff = prev ? r.grams - prev->grams : 0;
+  show_diff = 0;
 
   card_active = 0;
   if (!History_Add(&r)) { snprintf(status, n, "LOI: khong luu duoc"); return; }
   Pc_Record(&r);
-  if (prev) snprintf(status, n, "Da luu (%+ld g)", diff);
+  if (prev) show_diff = 1;                      // App_Loop tao chuoi theo don vi dang chon
   else      snprintf(status, n, "Da luu lan dau");
 }
 
@@ -433,45 +524,33 @@ void App_Init(void)
   Lcd_Frame();
 
   // Lay moc 0: mat can phai trong. Bo 1 giay dau cho HX711 on dinh.
-  Lcd_Line(4, "Dang lay moc 0...", BLUE);
+  Lcd_Line(3, "Dang lay moc 0...", BLUE);
   uint32_t start = HAL_GetTick();
   int rounds = 0;
   while (rounds < 2 * N_SAMPLES) {
     if (Scale_Poll()) rounds++;
     if (HAL_GetTick() - start > 8000) {
-      Lcd_Line(4, "LOI: mat HX711", RED);
+      Lcd_Line(3, "LOI: mat HX711", RED);
       Pc_Print("Loi: kiem tra day HX711\r\n");
       start = HAL_GetTick();
     }
   }
   zero_raw = raw_avg;
+  Lsi_Calibrate(8);                              // chi ghi khi lech qua 0.05 %
 }
 
 void App_Loop(void)
 {
   static char status[40] = "Moi quet the";
   static uint32_t next_show;
-  char s[40], w[20];
+  static Unit shown_unit;
+  char s[40], w[20], w2[24];
 
   Command_Poll();
-  if (Card_Poll()) snprintf(status, sizeof status, "Moi buoc len can");
+  if (Card_Poll()) { show_diff = 0; snprintf(status, sizeof status, "Moi buoc len can"); }
 
   if (Scale_Poll()) {
-    // led_kg = weight_g > 0 ? (weight_g + 500) / 1000 : 0;
-    // int32_t g = weight_g > 0 ? weight_g : 0;
-    // led_dp = g < 9950;
-    // led_kg = led_dp ? (g + 50) / 100 : (g + 500) / 1000;
-
-    int32_t g = weight_g > 0 ? weight_g : 0;
-    if (unit == U_G) {                  
-      led_dp = 0;
-      led_kg = g;
-    } else {
-      int32_t v10 = unit == U_KG ? (g + 50) / 100
-                  : (int32_t)(((int64_t)g * 1000000 + 22679618) / 45359237);
-      led_dp = v10 < 100;
-      led_kg = led_dp ? v10 : (v10 + 5) / 10;
-    }
+    Led_Show(weight_g);
     if (card_active && stable && weight_g >= MIN_PERSON_G) Save_Weighing(status, sizeof status);
   }
   if (card_active && (int32_t)(HAL_GetTick() - card_until) > 0) {
@@ -479,23 +558,32 @@ void App_Loop(void)
     snprintf(status, sizeof status, "Het gio, quet lai");
   }
 
+  if (unit != shown_unit) {                     // vua bam B1: LED, LCD va PC doi cung luc
+    shown_unit = unit;
+    Led_Show(weight_g);
+    next_show = HAL_GetTick();
+  }
   if ((int32_t)(HAL_GetTick() - next_show) < 0) return;
   next_show = HAL_GetTick() + 500;
 
   Record now;
   Now(&now);
-  snprintf(s, sizeof s, "%02d/%02d/20%02d", now.day, now.month, now.year);
+  snprintf(s, sizeof s, "%02d/%02d/20%02d %02d:%02d:%02d",
+           now.day, now.month, now.year, now.hour, now.min, now.sec);
   Lcd_Line(0, s, BLACK);
-  snprintf(s, sizeof s, "%02d:%02d:%02d", now.hour, now.min, now.sec);
-  Lcd_Line(1, s, BLACK);
   Format_Weight(w, sizeof w, weight_g);
-  Lcd_Line(2, w, RED);
+  Lcd_Line(1, w, RED);
   static const uint8_t no_card[4];
   if (memcmp(card, no_card, 4) == 0) snprintf(s, sizeof s, "Chua quet");
   else snprintf(s, sizeof s, "%02X%02X%02X%02X", card[0], card[1], card[2], card[3]);
-  Lcd_Line(3, s, BLACK);
-  Lcd_Line(4, status, strncmp(status, "LOI", 3) == 0 ? RED : BLUE);
-  Lcd_Line(5, "Doi kg / g / lbs", BLACK);
+  Lcd_Line(2, s, BLACK);
+  if (show_diff) {
+    Format_Diff(w2, sizeof w2, saved_diff);
+    snprintf(status, sizeof status, "Da luu (%s)", w2);
+  }
+  Lcd_Line(3, status, strncmp(status, "LOI", 3) == 0 ? RED : BLUE);
+  static const char *const unit_name[U_COUNT] = { "kg", "g", "lbs" };
+  Lcd_Line(4, unit_name[unit], BLACK);
 
   snprintf(s, sizeof s, "# %s raw=%ld\r\n", w, (long)raw_avg);
   Pc_Print(s);                                  // dong bat dau bang # la so do truc tiep

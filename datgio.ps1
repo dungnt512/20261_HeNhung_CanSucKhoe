@@ -13,8 +13,13 @@ try {
     $sp.Write("`r")                  # xoa ky tu thua dang nam trong bo dem cua kit
     Start-Sleep -Milliseconds 500
     $sp.DiscardInBuffer()
-    $sp.Write("T$(Get-Date -Format 'yyMMddHHmmss')`r")
-    Start-Sleep -Milliseconds 800
+    # Kit mat khoang 0.28 giay de do LSI roi moi dat gio, nen gui som hon dung giay chan
+    $now = Get-Date
+    $target = $now.AddMilliseconds(1000 - $now.Millisecond)
+    if (($target - $now).TotalMilliseconds -lt 330) { $target = $target.AddSeconds(1) }
+    Start-Sleep -Milliseconds ([int](($target - (Get-Date)).TotalMilliseconds - 280))
+    $sp.Write("T$($target.ToString('yyMMddHHmmss'))`r")
+    Start-Sleep -Milliseconds 1000
     $reply = $sp.ReadExisting()
 } catch {
     Write-Host "Loi mo $Port (Hercules con dang mo?): $($_.Exception.Message)"
