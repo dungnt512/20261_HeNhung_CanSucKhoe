@@ -18,11 +18,11 @@ __Sản phẩm:__
 
 - Ảnh chụp minh họa:
 
-  <img src="images/lcd.jpg" width="400" alt="Kit đang hiển thị ngày giờ, khối lượng, mã thẻ và trạng thái">
+  <img src="images/mach.jpg" width="700" alt="Toàn mạch: LCD hiện 0.65 kg, LED 7 thanh hiện 0.7">
 
 ## TÁC GIẢ
 
-- Tên nhóm: **[ĐIỀN: tên nhóm]**
+- Tên nhóm: **ntd của ITTN**
 - Thành viên trong nhóm
 
   |STT|Họ tên|MSSV|Công việc|
@@ -36,10 +36,10 @@ __Sản phẩm:__
 - **Module CPU/dev kit:** STM32F429I-DISC1 (board MB1075E)
 - **Kit, module phần cứng được sử dụng**
   + **STM32F429I Discovery kit:** vi điều khiển STM32F429ZIT6, có sẵn LCD, nút B1 và cổng ST-LINK
-  + **Loadcell:** cảm biến lực, tải tối đa **[ĐIỀN: ... kg]**
+  + **Loadcell:** cảm biến lực, tải tối đa 20 kg
   + **Module HX711:** khuếch đại tín hiệu Loadcell và chuyển đổi sang số 24 bit
   + **Module RC522:** đọc mã thẻ RFID 13,56 MHz
-  + **2 LED 7 thanh cathode chung:** kèm điện trở hạn dòng và 2 khóa điện tử chọn chữ số **[ĐIỀN: transistor NPN hay MOSFET]**
+  + **2 LED 7 thanh cathode chung:** kèm điện trở hạn dòng và 2 khóa điện tử chọn chữ số MOSFET
 - **Phần mềm và công cụ phát triển**
   + **STM32CubeMX:** cấu hình chân, ngoại vi và sinh code khởi tạo
   + **VS Code + CMake + GCC cho ARM:** viết code, build, nạp và debug, dùng extension STM32CubeIDE for Visual Studio Code
@@ -134,10 +134,14 @@ Thông số: 115200 bps, 8 bit dữ liệu, 1 stop bit, không parity, không fl
 
 | Dữ liệu | Dạng |
 |---|---|
-| Số đo trực tiếp, mỗi 0,5 giây | `# 0.25 kg raw=...` |
-| Kết quả mỗi lần cân được lưu | `ngày giờ,mã thẻ,gram` |
+| Khi quét thẻ | `22/12/2026 22:40:01 \| The 43B78234` |
+| Khi ghi nhận cân, so với lần trước của thẻ | `22/12/2026 22:40:03 \| Da luu: 0.55 kg \| lan truoc 0.35 kg (22/12/2026 21:55) \| chenh +0.20 kg` |
+| Số cân khi thay đổi (đứng yên, lệch từ 20 g), đổi đơn vị hoặc thẻ hết giờ | `22/12/2026 22:39:50 \| 0.25 kg \| khong co the \| raw=...` |
+| Mỗi dòng lịch sử (trả lời lệnh `H`) | `ngày giờ,mã thẻ,gram` |
 | Lệnh đặt giờ từ PC | `TyyMMddHHmmss` |
 | Lệnh xuất toàn bộ lịch sử từ PC | `H` |
+| Lệnh xóa toàn bộ lịch sử từ PC | `DEL` |
+| Cảnh báo khi còn dưới 100 chỗ | `... \| Sap day bo nho: con 99 cho` |
 
 Lệnh kết thúc bằng ký tự `\r`; trong Hercules gõ thêm `$0D`.
 
@@ -168,7 +172,7 @@ Dự án dùng RTC trong STM32F429, không cần module ngoài. RTC hiện chạ
 | **Module RC522** | Quét thẻ, xác định người cân |
 | **RTC trong chip** | Cung cấp ngày giờ cho mỗi lần cân |
 | **LED 7 thanh** | Hiển thị nhanh số cân |
-| **Màn hình LCD** | Hiển thị ngày giờ, khối lượng, mã thẻ, trạng thái |
+| **Màn hình LCD** | Hiển thị ngày giờ, khối lượng, mã thẻ, trạng thái, đơn vị |
 | **Nút B1** | Đổi đơn vị kg, g, lbs |
 | **PC (Máy trạm)** | Nhận kết quả, đặt giờ, lấy lịch sử |
 
@@ -307,6 +311,67 @@ Các hàm nằm trong file [`Core/Src/app.c`](Core/Src/app.c). File `main.c` do 
 */
 ```
 
+2.5. Hàm Led_Show()
+```c
+/*
+  static void Led_Show(int32_t g)
+
+  . MỤC ĐÍCH: Đổi khối lượng thành giá trị hiện trên LED 7 thanh.
+
+  . THAM SỐ:
+      - Input: int32_t g - Khối lượng (gram)
+      - Output: Không có (cập nhật led_kg, led_dp)
+
+  . HOẠT ĐỘNG/CHỨC NĂNG: kg và lbs dưới 10 hiện một số lẻ, từ 10 làm tròn
+      số nguyên. Đơn vị g hiện số nguyên, quá 99 hiện "--".
+*/
+```
+2.6. Hàm Format_Diff()
+```c
+/*
+  static void Format_Diff(char *out, size_t n, int32_t g)
+
+  . MỤC ĐÍCH: Tạo chuỗi chênh lệch có dấu theo đơn vị đang chọn.
+
+  . THAM SỐ:
+      - Input: int32_t g - Chênh lệch (gram); size_t n - Kích thước bộ đệm
+      - Output: char *out - Chuỗi kết quả
+
+  . HOẠT ĐỘNG/CHỨC NĂNG: Thêm dấu + hoặc - vào kết quả của Format_Weight().
+*/
+```
+2.7. Hàm Lcd_Text()
+```c
+/*
+  static void Lcd_Text(int x, int y, int w, const char *text, const uint8_t *font,
+                       uint16_t color, uint16_t bg)
+
+  . MỤC ĐÍCH: Vẽ một chuỗi trong ô rộng w trên LCD.
+
+  . THAM SỐ:
+      - Input: int x, y, w - Vị trí và bề rộng ô; text, font; color, bg - Màu chữ, nền
+      - Output: Không có (void)
+
+  . HOẠT ĐỘNG/CHỨC NĂNG: Dựng từng hàng điểm ảnh gồm cả nền và chữ rồi
+      gửi một lần qua SPI5 nên màn hình không nháy.
+*/
+```
+2.8. Hàm Lcd_Frame()
+```c
+/*
+  static void Lcd_Frame(void)
+
+  . MỤC ĐÍCH: Vẽ phần cố định của màn hình.
+
+  . THAM SỐ:
+      - Input: Không có
+      - Output: Không có (void)
+
+  . HOẠT ĐỘNG/CHỨC NĂNG: Vẽ thanh tiêu đề, nhãn của từng dòng và đường
+      kẻ, chỉ một lần khi khởi động.
+*/
+```
+
 **3. Hàm đọc thẻ RFID**
 
 3.1. Hàm Card_Poll()
@@ -387,6 +452,22 @@ Các hàm nằm trong file [`Core/Src/app.c`](Core/Src/app.c). File `main.c` do 
 */
 ```
 
+4.5. Hàm History_Erase()
+```c
+/*
+  static int History_Erase(void)
+
+  . MỤC ĐÍCH: Xóa toàn bộ lịch sử cân.
+
+  . THAM SỐ:
+      - Input: Không có
+      - Output: int - 1 nếu thành công, 0 nếu lỗi
+
+  . HOẠT ĐỘNG/CHỨC NĂNG: Xóa sector 23 và đặt lại số bản ghi về 0. Dùng
+      cho lệnh DEL và History_Init().
+*/
+```
+
 **5. Các hàm thời gian và UART**
 
 5.1. Hàm Now()
@@ -445,7 +526,54 @@ Các hàm nằm trong file [`Core/Src/app.c`](Core/Src/app.c). File `main.c` do 
   . THAM SỐ: Không có
 
   . HOẠT ĐỘNG/CHỨC NĂNG: Ký tự được nhận bằng ngắt USART1. Khi đủ một dòng:
-      lệnh T đặt giờ, lệnh H xuất lịch sử dạng CSV.
+      lệnh T đặt giờ, lệnh H xuất lịch sử dạng CSV,
+      lệnh DEL xóa toàn bộ lịch sử.
+*/
+```
+
+5.5. Hàm Pc_Log()
+```c
+/*
+  static void Pc_Log(const char *text)
+
+  . MỤC ĐÍCH: Gửi một dòng log kèm ngày giờ về PC.
+
+  . THAM SỐ:
+      - Input: const char *text - Nội dung
+      - Output: Không có (void)
+
+  . HOẠT ĐỘNG/CHỨC NĂNG: Gửi "ngày giờ | nội dung". Chèn dòng trống khi
+      không còn thẻ hiệu lực, để mỗi lần quét thẻ thành một cụm.
+*/
+```
+5.6. Hàm Pc_Weight()
+```c
+/*
+  static void Pc_Weight(int force)
+
+  . MỤC ĐÍCH: Gửi số cân và trạng thái thẻ về PC.
+
+  . THAM SỐ:
+      - Input: int force - 1 để gửi ngay
+      - Output: Không có (void)
+
+  . HOẠT ĐỘNG/CHỨC NĂNG: Chỉ gửi khi cân đứng yên và lệch từ 20 g so với
+      lần gửi trước, hoặc khi force = 1 (đổi đơn vị, thẻ hết giờ).
+*/
+```
+5.7. Hàm Pc_Saved()
+```c
+/*
+  static void Pc_Saved(const Record *r, const Record *prev)
+
+  . MỤC ĐÍCH: Báo lần cân vừa lưu và so với lần trước.
+
+  . THAM SỐ:
+      - Input: const Record *r - Bản ghi mới; const Record *prev - Bản ghi trước, có thể NULL
+      - Output: Không có (void)
+
+  . HOẠT ĐỘNG/CHỨC NĂNG: Gửi khối lượng, lần trước, thời điểm và chênh
+      lệch theo đơn vị đang chọn.
 */
 ```
 
@@ -480,7 +608,7 @@ Cách hiệu chuẩn: `COUNTS_PER_KG = (R1 − R0) / M`. Nhóm đo được `R0 
    - Thẻ đã có lịch sử: lưu bản ghi mới, hiện chênh lệch so với lần trước.
    - Thẻ chưa có lịch sử: lưu bản ghi đầu tiên.
 5. Quá 30 giây mà chưa cân thì hủy thẻ, không lưu.
-6. Mỗi 0,5 giây cập nhật LCD và gửi số đo về PC.
+6. Mỗi 0,5 giây cập nhật LCD. PC nhận dữ liệu khi quét thẻ, khi lưu và khi số cân thay đổi.
 
 Khi không quét thẻ, cân vẫn hiển thị khối lượng nhưng không lưu.
 
@@ -490,20 +618,39 @@ Hệ thống đo, hiển thị, định danh, lưu trữ và gửi dữ liệu �
 
 - **Chưa có pin VBAT:** kit không gắn sẵn thạch anh X2 (32,768 kHz) và VBAT nối thẳng vào VDD qua R52, nên giờ mất khi rút điện và phải đặt lại. Hướng khắc phục: hàn X2 cùng C23, C24, R53, R54; tháo R52 và cấp pin CR2032 vào VBAT; chuyển RTC sang LSE.
 - **Chưa cân được người:** do Loadcell nhỏ. Thay Loadcell đủ tải thì cần hiệu chuẩn lại và chỉnh `STABLE_G`, `MIN_PERSON_G`.
+- **Bộ nhớ lịch sử:** tối đa 8192 lần cân. Đầy thì LCD báo `LOI: bo nho day` và ngừng lưu; gửi `H` để sao lưu rồi `DEL` để xóa.
+- **Chưa dùng cảm ứng:** đề yêu cầu màn hình touch, hiện LCD chỉ dùng để hiển thị; đổi đơn vị bằng nút B1.
 - **LED chỉ có hai chữ số:** giá trị quá 99 hiện `--`.
 
 ### KẾT QUẢ
 
-- Video demo: **[ĐIỀN: link]**
-- Hiển thị cân nặng trên LED 7 thanh: **[ĐIỀN: ảnh]**
-- Gửi dữ liệu cân nặng về máy tính, hiển thị trên Hercules:
-  + Khi không có thẻ: **[ĐIỀN: ảnh]**
-  + Khi có thẻ: **[ĐIỀN: ảnh]**
-  + Lịch sử cân bằng lệnh `H`: **[ĐIỀN: ảnh]**
-- Sai số đo: **[ĐIỀN: số liệu đo thực tế]**
+- Video demo: [xem trên Google Photos](https://photos.app.goo.gl/ubjzYdtwgQ1GvZ5G7)
+- Hiển thị cân nặng trên LED 7 thanh (`1.4` lbs, khớp với `1.44 lbs` trên LCD):
 
-| Khối lượng thật (g) | Lần 1 | Lần 2 | Lần 3 | Sai số trung bình (g) |
-|--:|--:|--:|--:|--:|
-| | | | | |
-| | | | | |
-| | | | | |
+  <img src="images/led.jpg" width="700" alt="Toàn mạch: LCD hiện 1.44 lbs, LED 7 thanh hiện 1.4">
+
+- Gửi dữ liệu cân nặng về máy tính, hiển thị trên Hercules:
+
+  Khi không có thẻ (ba đơn vị kg, g, lbs):
+
+  ![Khi không có thẻ (ba đơn vị kg, g, lbs)](images/uart-no-card.png)
+
+  Khi quét thẻ lần đầu (sau khi xóa lịch sử bằng lệnh `DEL`):
+
+  ![Khi quét thẻ lần đầu (sau khi xóa lịch sử bằng lệnh DEL)](images/uart-first.png)
+
+  Khi quét thẻ đã có lịch sử (so sánh):
+
+  ![Khi quét thẻ đã có lịch sử (so sánh)](images/uart-compare.png)
+
+  Lịch sử cân bằng lệnh `H`:
+
+  ![Lịch sử cân bằng lệnh H](images/uart-history.png)
+
+- Sai số đo: 
+
+| Vật | Khối lượng thật (kg) | Lần 1 | Lần 2 | Lần 3 | Sai số trung bình (kg) |
+|--|--:|--:|--:|--:|--:|
+| Bình chứa ít nước | 0.65 | 0.65 | 0.65 | 0.65 | 0.00 |
+| Cốc nước rỗng | 0.35 | 0.34 | 0.34 | 0.34 | 0.01 |
+| Lõi nồi cơm điện | 0.85 | 0.85 | 0.85 | 0.85 | 0.00 |

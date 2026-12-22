@@ -1,4 +1,4 @@
-# Gui gio cua may tinh xuong kit qua cong ST-LINK. Dong Hercules truoc khi chay.
+# Sends the PC time to the kit over the ST-LINK serial port. Close Hercules first.
 param([string]$Port)
 
 if (-not $Port) {
@@ -10,10 +10,10 @@ if (-not $Port) { Write-Host 'Khong thay cong ST-LINK. Cam USB, hoac chay: .\dat
 $sp = New-Object System.IO.Ports.SerialPort $Port, 115200
 try {
     $sp.Open()
-    $sp.Write("`r")                  # xoa ky tu thua dang nam trong bo dem cua kit
+    $sp.Write("`r")                  # flush stray characters in the kit's buffer
     Start-Sleep -Milliseconds 500
     $sp.DiscardInBuffer()
-    # Kit mat khoang 0.28 giay de do LSI roi moi dat gio, nen gui som hon dung giay chan
+    # The kit needs about 0.28 s to measure the LSI, so send that early
     $now = Get-Date
     $target = $now.AddMilliseconds(1000 - $now.Millisecond)
     if (($target - $now).TotalMilliseconds -lt 330) { $target = $target.AddSeconds(1) }

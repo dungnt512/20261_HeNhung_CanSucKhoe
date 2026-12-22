@@ -31,9 +31,9 @@
 *.out
 *.app
 
-# Thu muc build (CMake, clangd)
+# Build output (CMake, clangd)
 build/
 
-# Ghi chu rieng, khong dua len repo
+# Private notes, not part of the repository
 GIAITHICH.md
 HUONGDAN.md
