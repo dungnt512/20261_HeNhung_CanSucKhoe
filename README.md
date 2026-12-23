@@ -45,6 +45,7 @@ __Sản phẩm:__
   + **VS Code + CMake + GCC cho ARM:** viết code, build, nạp và debug, dùng extension STM32CubeIDE for Visual Studio Code
   + **Hercules:** theo dõi dữ liệu và gửi lệnh qua UART
   + **Thư viện:** STM32 HAL; `tm_stm32f4_mfrc522` (Tilen Majerle, TrungNL sửa cho HAL, GNU GPL v3); `ILI9341_STM32_Driver` và `ILI9341_GFX` (Matej Artnak, MIT); font Noto Sans Bold (Google, SIL OFL 1.1). Các thư viện RC522 và LCD lấy từ dự án mẫu `20252_HeNhung_CanSucKhoe`, nhóm cũng tham khảo sơ đồ chân của dự án này
+  + **Giấy phép:** file `LICENSE` (MIT) chỉ áp dụng cho phần code của nhóm; các thư viện trên giữ giấy phép gốc của chúng
 
 ## SƠ ĐỒ NGUYÊN LÝ
 
@@ -256,7 +257,8 @@ Các hàm nằm trong file [`Core/Src/app.c`](Core/Src/app.c). File `main.c` do 
   . HOẠT ĐỘNG/CHỨC NĂNG:
       - Được HAL_TIM_PeriodElapsedCallback() gọi mỗi 2 ms khi TIM6 ngắt.
       - Tắt cả hai LED, xuất mã đoạn, rồi bật LED của chữ số đang quét.
-      - Giá trị dưới 10 hiện thêm một số lẻ, quá 99 hiện "--".
+      - Hiện giá trị do Led_Show() tính sẵn, kèm dấu chấm nếu có số lẻ;
+        quá 99 hiện "--".
 
   . NGUYÊN LÝ HOẠT ĐỘNG: Mỗi thời điểm chỉ một LED sáng nhưng chuyển đủ
       nhanh để mắt thấy cả hai cùng sáng.
