@@ -34,6 +34,7 @@ __Sản phẩm:__
 ## MÔI TRƯỜNG HOẠT ĐỘNG
 
 - **Module CPU/dev kit:** STM32F429I-DISC1 (board MB1075E)
+- **Xung nhịp hệ thống:** SYSCLK 180 MHz (từ thạch anh ngoài HSE 8 MHz qua PLL, chế độ Over-Drive), bus APB1 và APB2 = 45 MHz (clock Timer trên APB1 = 90 MHz); RTC chạy dao động nội LSI (~32 kHz)
 - **Kit, module phần cứng được sử dụng**
   + **STM32F429I Discovery kit:** vi điều khiển STM32F429ZIT6, có sẵn LCD, nút B1 và cổng ST-LINK
   + **Loadcell:** cảm biến lực, tải tối đa 20 kg
@@ -114,7 +115,7 @@ Màn hình có sẵn trên kit, giao tiếp qua **SPI5**, tốc độ 22,5 Mbit/
 
 ### 5. Kết nối LED 7 thanh
 
-Hai LED dùng chung các chân đoạn và được bật luân phiên (quét multiplex) bằng ngắt **TIM6** mỗi 2 ms.
+Hai LED dùng chung các chân đoạn và được bật luân phiên (quét multiplex) bằng ngắt **TIM6** mỗi 2 ms (PSC = 89, Period = 1999 trên clock 90 MHz).
 
 | Chức năng | Số chân | GPIO |
 |-----------|---------|------|
@@ -498,7 +499,7 @@ Các hàm nằm trong file [`Core/Src/app.c`](Core/Src/app.c). File `main.c` do 
       - Output: Không có (void)
 
   . HOẠT ĐỘNG/CHỨC NĂNG: Kiểm tra dữ liệu, ghi vào RTC, rồi đánh dấu vào
-      thanh ghi backup để khi RESET không bị đặt lại giờ mặc định.
+      thanh ghi backup (RTC_BKP_DR0 = 0x32F2) để khi RESET không bị đặt lại giờ mặc định.
 */
 ```
 5.3. Hàm Lsi_Calibrate()

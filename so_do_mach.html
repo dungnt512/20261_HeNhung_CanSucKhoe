@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sơ đồ mạch &amp; Luồng hoạt động - Cân Sức Khỏe STM32F429I-DISC1</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Bảng màu mặc định (Dark) để mở trực tiếp bằng Chrome/Safari/Edge vẫn đẹp */
+    :root {
+      --background: #0f1117;
+      --card: #171a23;
+      --border: #2a3040;
+      --card-border: #232836;
+      --foreground: #e6ebf5;
+      --muted-foreground: #94a0b8;
+      --primary: #4f8cff;
+      --primary-foreground: #ffffff;
+      --success: #2ecc71;
+      --warning: #f5b041;
+      --error: #ff5c6c;
+      --chart-1: #5aa9ff;
+      --chart-2: #f4c542;
+      --chart-3: #4cd98c;
+      --chart-4: #b58cff;
+      --chart-5: #ff6b6b;
+      --chart-6: #ff9f43;
+    }
+    html.light {
+      --background: #f5f7fb;
+      --card: #ffffff;
+      --border: #d7deea;
+      --card-border: #e5eaf3;
+      --foreground: #141824;
+      --muted-foreground: #5a657d;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+      --chart-1: #0284c7;
+      --chart-2: #b45309;
+      --chart-3: #15803d;
+      --chart-4: #7c3aed;
+      --chart-5: #dc2626;
+      --chart-6: #c2410c;
+    }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .module-node {
+      transition: opacity 0.2s ease, filter 0.2s ease;
+      cursor: pointer;
+    }
+    .module-wire {
+      transition: opacity 0.2s ease, stroke-width 0.2s ease;
+    }
+    .dimmed {
+      opacity: 0.16;
+    }
+    .active-glow {
+      filter: drop-shadow(0 0 6px var(--primary));
+    }
+    .step-card {
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+    }
+    .step-active {
+      border-color: var(--primary) !important;
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent);
+      transform: translateY(-2px);
+    }
+    .isr-active {
+      border-color: var(--warning) !important;
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 45%, transparent);
+      transform: scale(1.02);
+    }
+    .flag-flash {
+      border-color: var(--success) !important;
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 40%, transparent);
+    }
+    .paused-lane {
+      opacity: 0.55;
+    }
+    svg text {
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-4 sm:p-6">
+  <div class="max-w-[1260px] mx-auto space-y-4">
+
+    <!-- Top Header + Main Tabs -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="space-y-1">
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight">Cân Sức Khỏe — Sơ đồ mạch &amp; Luồng Ngắt / Polling</h1>
+          <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
+            Kit trung tâm <span class="mono font-semibold text-[var(--foreground)]">STM32F429I-DISC1</span> (STM32F429ZIT6 • 180 MHz • Bare-metal Superloop + Ngắt phần cứng).
+          </p>
+        </div>
+
+        <!-- Tab Switcher + Theme Toggle -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex gap-1.5 bg-[var(--background)] border border-[var(--border)] rounded-lg p-1 overflow-x-auto whitespace-nowrap">
+            <button id="tab-btn-schematic" data-tab="schematic" class="tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer">
+              1. Sơ đồ mạch &amp; Đấu nối
+            </button>
+            <button id="tab-btn-flow" data-tab="flow" class="tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer">
+              2. Luồng hoạt động (Ngắt vs Polling)
+            </button>
+          </div>
+          <button id="theme-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] transition cursor-pointer whitespace-nowrap" title="Đổi giao diện Sáng / Tối">
+            ☀️ Sáng
+          </button>
+        </div>
+      </div>
+
+      <!-- Schematic Filters (visible on Tab 1) -->
+      <div id="schematic-controls" class="space-y-3 pt-1 border-t border-[var(--card-border)]">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div id="filter-bar" class="flex gap-2 overflow-x-auto pb-1 whitespace-nowrap">
+            <button data-filter="all" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">Tất cả</button>
+            <button data-filter="irq" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">⚡ Chỉ Ngắt (Interrupt)</button>
+            <button data-filter="poll" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">🔍 Chỉ Polling</button>
+            <span class="w-px h-6 bg-[var(--border)] self-center mx-0.5 shrink-0"></span>
+            <button data-filter="hx711" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">HX711 + Loadcell</button>
+            <button data-filter="rfid" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">RFID RC522</button>
+            <button data-filter="btn" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">Nút B1</button>
+            <button data-filter="lcd" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">LCD ILI9341</button>
+            <button data-filter="led" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">LED 7 thanh</button>
+            <button data-filter="uart" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">USART1 (PC)</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--muted-foreground)] bg-[var(--background)] border border-[var(--card-border)] rounded-lg px-3 py-1.5">
+            <span class="inline-flex items-center gap-1.5">
+              <svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="var(--foreground)" stroke-width="2" /></svg>
+              Đấu ngoài
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" stroke="var(--muted-foreground)" stroke-width="2" stroke-dasharray="5 3" /></svg>
+              Trên kit
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-[var(--error)] inline-block"></span>
+              3.3V
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-[var(--muted-foreground)] inline-block"></span>
+              GND
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 1: SCHEMATIC                                                  -->
+    <!-- ================================================================= -->
+    <div id="tab-schematic" class="space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 overflow-x-auto">
+        <svg id="schematic" viewBox="0 0 1200 680" class="w-full min-w-[920px] h-auto select-none" role="img" aria-label="Sơ đồ mạch hệ thống Cân Sức Khỏe STM32F429I-DISC1">
+          <defs>
+            <marker id="arr-primary" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <polygon points="0 0, 7 3.5, 0 7" fill="var(--chart-1)" />
+            </marker>
+            <marker id="arr-c2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <polygon points="0 0, 7 3.5, 0 7" fill="var(--chart-2)" />
+            </marker>
+            <marker id="arr-c3" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <polygon points="0 0, 7 3.5, 0 7" fill="var(--chart-3)" />
+            </marker>
+            <marker id="arr-c4" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <polygon points="0 0, 7 3.5, 0 7" fill="var(--chart-4)" />
+            </marker>
+            <marker id="arr-c5" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <polygon points="0 0, 7 3.5, 0 7" fill="var(--chart-5)" />
+            </marker>
+            <marker id="arr-c6" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <polygon points="0 0, 7 3.5, 0 7" fill="var(--chart-6)" />
+            </marker>
+          </defs>
+
+          <rect x="0" y="0" width="1200" height="680" rx="10" fill="var(--background)" />
+          <g opacity="0.18">
+            <line x1="374" y1="16" x2="374" y2="664" stroke="var(--border)" stroke-width="1" stroke-dasharray="4 6" />
+            <line x1="826" y1="16" x2="826" y2="664" stroke="var(--border)" stroke-width="1" stroke-dasharray="4 6" />
+          </g>
+
+          <text x="168" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="var(--muted-foreground)">ĐẦU VÀO / CẢM BIẾN</text>
+          <text x="600" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="var(--muted-foreground)">VI ĐIỀU KHIỂN TRUNG TÂM</text>
+          <text x="1032" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="var(--muted-foreground)">HIỂN THỊ &amp; GIAO TIẾP PC</text>
+
+          <!-- WIRES -->
+          <g class="module-wire" data-module="hx711" data-mode="poll">
+            <line x1="138" y1="96" x2="176" y2="96" stroke="var(--error)" stroke-width="2" />
+            <line x1="138" y1="122" x2="176" y2="122" stroke="var(--muted-foreground)" stroke-width="2" />
+            <line x1="138" y1="148" x2="176" y2="148" stroke="var(--chart-1)" stroke-width="2" />
+            <line x1="138" y1="174" x2="176" y2="174" stroke="var(--chart-1)" stroke-width="2" />
+            <line x1="428" y1="96" x2="322" y2="96" stroke="var(--chart-1)" stroke-width="2.2" marker-end="url(#arr-primary)" />
+            <line x1="322" y1="126" x2="428" y2="126" stroke="var(--chart-1)" stroke-width="2.2" marker-end="url(#arr-primary)" />
+            <line x1="428" y1="156" x2="322" y2="156" stroke="var(--error)" stroke-width="2" />
+            <line x1="322" y1="184" x2="428" y2="184" stroke="var(--muted-foreground)" stroke-width="2" />
+            <text x="375" y="90" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-1)" class="mono">SCK</text>
+            <text x="375" y="120" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-1)" class="mono">DT (Data)</text>
+            <text x="375" y="150" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)" class="mono">3.3V</text>
+            <text x="375" y="178" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">GND</text>
+          </g>
+
+          <g class="module-wire" data-module="rfid" data-mode="poll">
+            <line x1="428" y1="286" x2="322" y2="286" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#arr-c2)" />
+            <line x1="322" y1="316" x2="428" y2="316" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#arr-c2)" />
+            <line x1="428" y1="346" x2="322" y2="346" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#arr-c2)" />
+            <line x1="428" y1="376" x2="322" y2="376" stroke="var(--chart-2)" stroke-width="2.2" marker-end="url(#arr-c2)" />
+            <line x1="428" y1="406" x2="322" y2="406" stroke="var(--error)" stroke-width="2" />
+            <line x1="428" y1="436" x2="322" y2="436" stroke="var(--error)" stroke-width="2.4" />
+            <line x1="322" y1="464" x2="428" y2="464" stroke="var(--muted-foreground)" stroke-width="2" />
+            <text x="375" y="280" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-2)" class="mono">SCK</text>
+            <text x="375" y="310" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-2)" class="mono">MISO</text>
+            <text x="375" y="340" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-2)" class="mono">MOSI</text>
+            <text x="375" y="370" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-2)" class="mono">CS (SS)</text>
+            <text x="375" y="400" text-anchor="middle" font-size="12" font-weight="600" fill="var(--error)" class="mono">3.3V</text>
+            <text x="375" y="430" text-anchor="middle" font-size="12" font-weight="700" fill="var(--error)" class="mono">3.3V!</text>
+            <text x="375" y="458" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">GND</text>
+          </g>
+
+          <g class="module-wire" data-module="btn" data-mode="irq">
+            <line x1="322" y1="582" x2="428" y2="582" stroke="var(--chart-3)" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arr-c3)" />
+            <text x="375" y="574" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-3)" class="mono">EXTI0</text>
+            <text x="375" y="600" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">cạnh lên</text>
+          </g>
+
+          <g class="module-wire" data-module="lcd" data-mode="poll">
+            <line x1="772" y1="90" x2="880" y2="90" stroke="var(--chart-4)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arr-c4)" />
+            <line x1="880" y1="120" x2="772" y2="120" stroke="var(--chart-4)" stroke-width="2" stroke-dasharray="6 4" opacity="0.65" marker-end="url(#arr-c4)" />
+            <line x1="772" y1="150" x2="880" y2="150" stroke="var(--chart-4)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arr-c4)" />
+            <line x1="772" y1="180" x2="880" y2="180" stroke="var(--chart-4)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arr-c4)" />
+            <line x1="772" y1="210" x2="880" y2="210" stroke="var(--chart-4)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arr-c4)" />
+            <line x1="772" y1="240" x2="880" y2="240" stroke="var(--chart-4)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arr-c4)" />
+            <text x="826" y="84" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-4)" class="mono">SCK</text>
+            <text x="826" y="114" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" class="mono">MISO*</text>
+            <text x="826" y="144" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-4)" class="mono">MOSI</text>
+            <text x="826" y="174" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-4)" class="mono">CS</text>
+            <text x="826" y="204" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-4)" class="mono">RST</text>
+            <text x="826" y="234" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-4)" class="mono">DC</text>
+          </g>
+
+          <g class="module-wire" data-module="led" data-mode="irq">
+            <line x1="772" y1="344" x2="804" y2="344" stroke="var(--chart-5)" stroke-width="3" />
+            <rect x="804" y="335" width="44" height="18" rx="3" fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.8" />
+            <text x="826" y="348" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-5)" class="mono">8×R</text>
+            <line x1="848" y1="344" x2="880" y2="344" stroke="var(--chart-5)" stroke-width="3" marker-end="url(#arr-c5)" />
+            <text x="826" y="328" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-5)" class="mono">8 dây</text>
+
+            <line x1="772" y1="392" x2="804" y2="392" stroke="var(--chart-5)" stroke-width="2.2" />
+            <rect x="804" y="382" width="44" height="20" rx="3" fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.8" />
+            <text x="826" y="396" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-5)" class="mono">Q1</text>
+            <line x1="848" y1="392" x2="880" y2="392" stroke="var(--chart-5)" stroke-width="2.2" marker-end="url(#arr-c5)" />
+
+            <line x1="772" y1="432" x2="804" y2="432" stroke="var(--chart-5)" stroke-width="2.2" />
+            <rect x="804" y="422" width="44" height="20" rx="3" fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.8" />
+            <text x="826" y="436" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-5)" class="mono">Q2</text>
+            <line x1="848" y1="432" x2="880" y2="432" stroke="var(--chart-5)" stroke-width="2.2" marker-end="url(#arr-c5)" />
+
+            <line x1="772" y1="468" x2="880" y2="468" stroke="var(--muted-foreground)" stroke-width="2" />
+            <text x="826" y="462" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">GND</text>
+          </g>
+
+          <g class="module-wire" data-module="uart" data-mode="irq">
+            <line x1="772" y1="566" x2="880" y2="566" stroke="var(--chart-6)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arr-c6)" />
+            <line x1="880" y1="600" x2="772" y2="600" stroke="var(--chart-6)" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arr-c6)" />
+            <text x="826" y="559" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-6)" class="mono">TX → RX</text>
+            <text x="826" y="593" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-6)" class="mono">RX ← TX</text>
+          </g>
+
+          <!-- CENTER MCU -->
+          <g id="node-mcu">
+            <rect x="430" y="42" width="340" height="608" rx="14" fill="var(--card)" stroke="var(--primary)" stroke-width="2.6" />
+            <rect x="430" y="42" width="340" height="44" rx="12" fill="var(--primary)" />
+            <rect x="430" y="72" width="340" height="14" fill="var(--primary)" />
+            <text x="600" y="64" text-anchor="middle" font-size="14" font-weight="700" fill="var(--primary-foreground)">STM32F429ZIT6</text>
+            <text x="600" y="80" text-anchor="middle" font-size="12" fill="var(--primary-foreground)" opacity="0.9">Kit STM32F429I-DISC1</text>
+
+            <g transform="translate(508, 102)">
+              <rect x="0" y="0" width="184" height="58" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+              <text x="92" y="21" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">CPU Cortex-M4</text>
+              <text x="92" y="38" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" class="mono">SYSCLK 180 MHz</text>
+              <text x="92" y="52" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">HSE 8 MHz có sẵn</text>
+
+              <rect x="0" y="72" width="184" height="52" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+              <text x="92" y="93" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">Bộ định thời nền</text>
+              <text x="92" y="112" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" class="mono">SysTick 1ms • DWT 1µs</text>
+
+              <rect x="0" y="138" width="184" height="56" rx="8" fill="var(--background)" stroke="var(--chart-2)" stroke-width="1.5" />
+              <text x="92" y="159" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">SPI4 &amp; SPI5</text>
+              <text x="92" y="176" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" class="mono">2.8125 / 22.5 MHz</text>
+              <text x="92" y="190" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">APB2 = 45 MHz</text>
+
+              <rect x="0" y="208" width="184" height="56" rx="8" fill="var(--background)" stroke="var(--chart-5)" stroke-width="1.5" />
+              <text x="92" y="229" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">TIM6 (Ngắt 2 ms)</text>
+              <text x="92" y="246" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" class="mono">PSC=89 • ARR=1999</text>
+              <text x="92" y="260" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Clock Timer 90 MHz</text>
+
+              <rect x="0" y="278" width="184" height="66" rx="8" fill="var(--background)" stroke="var(--warning)" stroke-width="1.5" />
+              <text x="92" y="299" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">RTC nội + BKP_DR0</text>
+              <text x="92" y="317" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">LSI (~32 kHz) đo bằng</text>
+              <text x="92" y="334" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" class="mono">TIM5 CH4 • cờ 0x32F2</text>
+
+              <rect x="0" y="358" width="184" height="64" rx="8" fill="var(--background)" stroke="var(--success)" stroke-width="1.5" />
+              <text x="92" y="379" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">Flash Sector 23</text>
+              <text x="92" y="396" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" class="mono">0x081E0000 • 128 KB</text>
+              <text x="92" y="413" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">8192 bản ghi (16 B)</text>
+
+              <rect x="0" y="436" width="184" height="54" rx="8" fill="var(--background)" stroke="var(--chart-6)" stroke-width="1.5" />
+              <text x="92" y="457" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">USART1 + EXTI0</text>
+              <text x="92" y="476" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" class="mono">115200 8N1 • Ngắt RX</text>
+
+              <text x="92" y="518" text-anchor="middle" font-size="12" font-weight="600" fill="var(--warning)">Chưa có pin VBAT &amp; X2</text>
+              <text x="92" y="534" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">(rút điện sẽ mất giờ)</text>
+            </g>
+
+            <!-- LEFT PINS -->
+            <g class="module-wire" data-module="hx711" data-mode="poll">
+              <circle cx="430" cy="96" r="4" fill="var(--chart-1)" />
+              <text x="441" y="100" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PE0</text>
+              <circle cx="430" cy="126" r="4" fill="var(--chart-1)" />
+              <text x="441" y="130" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PE1</text>
+              <circle cx="430" cy="156" r="4" fill="var(--error)" />
+              <text x="441" y="160" font-size="12" font-weight="600" fill="var(--error)" class="mono">3V</text>
+              <circle cx="430" cy="184" r="4" fill="var(--muted-foreground)" />
+              <text x="441" y="188" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">GND</text>
+            </g>
+
+            <g class="module-wire" data-module="rfid" data-mode="poll">
+              <circle cx="430" cy="286" r="4" fill="var(--chart-2)" />
+              <text x="441" y="290" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PE2</text>
+              <circle cx="430" cy="316" r="4" fill="var(--chart-2)" />
+              <text x="441" y="320" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PE5</text>
+              <circle cx="430" cy="346" r="4" fill="var(--chart-2)" />
+              <text x="441" y="350" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PE6</text>
+              <circle cx="430" cy="376" r="4" fill="var(--chart-2)" />
+              <text x="441" y="380" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PE4</text>
+              <circle cx="430" cy="406" r="4" fill="var(--error)" />
+              <text x="441" y="410" font-size="12" font-weight="600" fill="var(--error)" class="mono">3V</text>
+              <circle cx="430" cy="436" r="4" fill="var(--error)" />
+              <text x="441" y="440" font-size="12" font-weight="600" fill="var(--error)" class="mono">3V</text>
+              <circle cx="430" cy="464" r="4" fill="var(--muted-foreground)" />
+              <text x="441" y="468" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">GND</text>
+            </g>
+
+            <g class="module-wire" data-module="btn" data-mode="irq">
+              <circle cx="430" cy="582" r="4" fill="var(--chart-3)" />
+              <text x="441" y="586" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PA0</text>
+            </g>
+
+            <!-- RIGHT PINS -->
+            <g class="module-wire" data-module="lcd" data-mode="poll">
+              <circle cx="770" cy="90" r="4" fill="var(--chart-4)" />
+              <text x="759" y="94" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PF7</text>
+              <circle cx="770" cy="120" r="4" fill="var(--chart-4)" />
+              <text x="759" y="124" text-anchor="end" font-size="12" fill="var(--muted-foreground)" class="mono">PF8</text>
+              <circle cx="770" cy="150" r="4" fill="var(--chart-4)" />
+              <text x="759" y="154" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PF9</text>
+              <circle cx="770" cy="180" r="4" fill="var(--chart-4)" />
+              <text x="759" y="184" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PC2</text>
+              <circle cx="770" cy="210" r="4" fill="var(--chart-4)" />
+              <text x="759" y="214" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PD12</text>
+              <circle cx="770" cy="240" r="4" fill="var(--chart-4)" />
+              <text x="759" y="244" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PD13</text>
+            </g>
+
+            <g class="module-wire" data-module="led" data-mode="irq">
+              <circle cx="770" cy="344" r="4" fill="var(--chart-5)" />
+              <text x="759" y="348" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PE8..15</text>
+              <circle cx="770" cy="392" r="4" fill="var(--chart-5)" />
+              <text x="759" y="396" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PG2</text>
+              <circle cx="770" cy="432" r="4" fill="var(--chart-5)" />
+              <text x="759" y="436" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PG3</text>
+              <circle cx="770" cy="468" r="4" fill="var(--muted-foreground)" />
+              <text x="759" y="472" text-anchor="end" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">GND</text>
+            </g>
+
+            <g class="module-wire" data-module="uart" data-mode="irq">
+              <circle cx="770" cy="566" r="4" fill="var(--chart-6)" />
+              <text x="759" y="570" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PA9</text>
+              <circle cx="770" cy="600" r="4" fill="var(--chart-6)" />
+              <text x="759" y="604" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">PA10</text>
+            </g>
+          </g>
+
+          <!-- LEFT BLOCK 1: LOADCELL + HX711 -->
+          <g class="module-node" data-module="hx711" data-mode="poll">
+            <rect x="18" y="42" width="120" height="168" rx="10" fill="var(--card)" stroke="var(--chart-1)" stroke-width="2" />
+            <text x="78" y="64" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">Loadcell</text>
+            <text x="78" y="80" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">20 kg</text>
+            <text x="128" y="100" text-anchor="end" font-size="12" font-weight="600" fill="var(--error)" class="mono">E+</text>
+            <text x="128" y="126" text-anchor="end" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">E-</text>
+            <text x="128" y="152" text-anchor="end" font-size="12" font-weight="600" fill="var(--chart-1)" class="mono">A+</text>
+            <text x="128" y="178" text-anchor="end" font-size="12" font-weight="600" fill="var(--chart-1)" class="mono">A-</text>
+            <polygon points="58,112 80,134 58,156 36,134" fill="none" stroke="var(--chart-1)" stroke-width="1.6" />
+            <text x="58" y="182" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Cầu mV</text>
+
+            <rect x="176" y="42" width="146" height="168" rx="10" fill="var(--card)" stroke="var(--chart-1)" stroke-width="2" />
+            <text x="249" y="64" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">HX711</text>
+            <text x="249" y="80" text-anchor="middle" font-size="12" fill="var(--chart-1)">🔍 Polling</text>
+            <text x="186" y="100" font-size="12" font-weight="600" fill="var(--error)" class="mono">E+</text>
+            <text x="186" y="126" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">E-</text>
+            <text x="186" y="152" font-size="12" font-weight="600" fill="var(--chart-1)" class="mono">A+</text>
+            <text x="186" y="178" font-size="12" font-weight="600" fill="var(--chart-1)" class="mono">A-</text>
+            <text x="312" y="100" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">SCK</text>
+            <text x="312" y="130" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">DT</text>
+            <text x="312" y="160" text-anchor="end" font-size="12" font-weight="600" fill="var(--error)" class="mono">VCC</text>
+            <text x="312" y="188" text-anchor="end" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">GND</text>
+            <line x1="230" y1="88" x2="230" y2="198" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+            <text x="168" y="226" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Bit-bang GPIO • 10 mẫu/giây</text>
+          </g>
+
+          <!-- LEFT BLOCK 2: RFID RC522 -->
+          <g class="module-node" data-module="rfid" data-mode="poll">
+            <rect x="64" y="246" width="258" height="240" rx="10" fill="var(--card)" stroke="var(--chart-2)" stroke-width="2" />
+            <text x="193" y="269" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Module RFID RC522</text>
+            <text x="164" y="286" text-anchor="middle" font-size="12" fill="var(--chart-2)">13.56 MHz • SPI4</text>
+            <rect x="86" y="314" width="90" height="90" rx="8" fill="none" stroke="var(--chart-2)" stroke-width="1.8" opacity="0.7" />
+            <rect x="98" y="326" width="66" height="66" rx="6" fill="none" stroke="var(--chart-2)" stroke-width="1.6" opacity="0.55" />
+            <rect x="110" y="338" width="42" height="42" rx="4" fill="none" stroke="var(--chart-2)" stroke-width="1.4" opacity="0.45" />
+            <text x="131" y="363" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-2)">RFID</text>
+            <text x="131" y="426" text-anchor="middle" font-size="12" font-weight="700" fill="var(--error)">KHÔNG cấp 5V!</text>
+            <text x="131" y="452" text-anchor="middle" font-size="12" fill="var(--chart-2)">🔍 Polling 100ms</text>
+            <text x="312" y="290" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">SCK</text>
+            <text x="312" y="320" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">MISO</text>
+            <text x="312" y="350" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">MOSI</text>
+            <text x="312" y="380" text-anchor="end" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">SDA (CS)</text>
+            <text x="312" y="410" text-anchor="end" font-size="12" font-weight="600" fill="var(--error)" class="mono">RST</text>
+            <text x="312" y="440" text-anchor="end" font-size="12" font-weight="600" fill="var(--error)" class="mono">3.3V</text>
+            <text x="312" y="468" text-anchor="end" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">GND</text>
+          </g>
+
+          <!-- LEFT BLOCK 3: BUTTON B1 -->
+          <g class="module-node" data-module="btn" data-mode="irq">
+            <rect x="64" y="528" width="258" height="106" rx="10" fill="var(--card)" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="6 4" />
+            <text x="193" y="553" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Nút bấm B1 (User)</text>
+            <text x="193" y="572" text-anchor="middle" font-size="12" fill="var(--chart-3)">Trên kit • ⚡ Ngắt EXTI0</text>
+            <rect x="94" y="586" width="198" height="32" rx="6" fill="var(--background)" stroke="var(--card-border)" stroke-width="1.2" />
+            <text x="193" y="606" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">kg → g → lbs → kg</text>
+            <text x="193" y="652" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Chống dội 200 ms</text>
+          </g>
+
+          <!-- RIGHT BLOCK 1: LCD ILI9341 -->
+          <g class="module-node" data-module="lcd" data-mode="poll">
+            <rect x="882" y="42" width="300" height="222" rx="10" fill="var(--card)" stroke="var(--chart-4)" stroke-width="2" stroke-dasharray="6 4" />
+            <text x="1032" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">LCD ILI9341 (320×240)</text>
+            <text x="1032" y="82" text-anchor="middle" font-size="12" fill="var(--chart-4)">Trên kit • SPI5 • 🔍 Blocking TX</text>
+            <text x="894" y="94" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">SCK</text>
+            <text x="894" y="124" font-size="12" fill="var(--muted-foreground)" class="mono">MISO</text>
+            <text x="894" y="154" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">MOSI (SDI)</text>
+            <text x="894" y="184" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">CS</text>
+            <text x="894" y="214" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">RST</text>
+            <text x="894" y="244" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">DC (D/CX)</text>
+            <rect x="1008" y="98" width="156" height="122" rx="6" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+            <rect x="1008" y="98" width="156" height="22" rx="5" fill="var(--chart-4)" opacity="0.22" />
+            <text x="1086" y="114" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">CAN SUC KHOE</text>
+            <text x="1018" y="138" font-size="12" fill="var(--muted-foreground)">Ngay gio / The</text>
+            <text x="1086" y="168" text-anchor="middle" font-size="18" font-weight="700" fill="var(--error)" class="mono">0.65 kg</text>
+            <text x="1086" y="192" text-anchor="middle" font-size="12" fill="var(--primary)">Da luu (+0.20 kg)</text>
+            <text x="1086" y="212" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Don vi: kg</text>
+            <text x="1086" y="248" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">*Cập nhật mỗi 500 ms</text>
+          </g>
+
+          <!-- RIGHT BLOCK 2: 2x 7-SEGMENT LEDS -->
+          <g class="module-node" data-module="led" data-mode="irq">
+            <rect x="882" y="294" width="300" height="196" rx="10" fill="var(--card)" stroke="var(--chart-5)" stroke-width="2" />
+            <text x="1032" y="317" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">2 LED 7 thanh (Cathode chung)</text>
+            <text x="1032" y="334" text-anchor="middle" font-size="12" fill="var(--chart-5)">⚡ TIM6 ngắt 2 ms (multiplex)</text>
+            <text x="894" y="348" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">a..g, dp</text>
+            <text x="894" y="396" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">COM Đơn vị</text>
+            <text x="894" y="436" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">COM Chục</text>
+            <text x="894" y="472" font-size="12" font-weight="600" fill="var(--muted-foreground)" class="mono">Source GND</text>
+            <rect x="1032" y="352" width="128" height="92" rx="8" fill="var(--background)" stroke="var(--border)" stroke-width="1.5" />
+            <text x="1096" y="408" text-anchor="middle" font-size="40" font-weight="700" fill="var(--chart-5)" class="mono">0.7</text>
+            <text x="1096" y="434" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">&gt; 99 hiện "--"</text>
+            <text x="1032" y="510" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Qua 8 điện trở hạn dòng + 2 MOSFET Q1, Q2</text>
+          </g>
+
+          <!-- RIGHT BLOCK 3: PC (USART1) -->
+          <g class="module-node" data-module="uart" data-mode="irq">
+            <rect x="882" y="528" width="300" height="106" rx="10" fill="var(--card)" stroke="var(--chart-6)" stroke-width="2" stroke-dasharray="6 4" />
+            <text x="1032" y="553" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Máy tính PC (ST-LINK USB)</text>
+            <text x="1032" y="572" text-anchor="middle" font-size="12" fill="var(--chart-6)">USART1 • ⚡ Ngắt RX / 🔍 Block TX</text>
+            <text x="894" y="570" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">RX</text>
+            <text x="894" y="604" font-size="12" font-weight="700" fill="var(--foreground)" class="mono">TX</text>
+            <rect x="942" y="584" width="222" height="34" rx="6" fill="var(--background)" stroke="var(--card-border)" stroke-width="1.2" />
+            <text x="1053" y="605" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">Hercules • datgio.ps1</text>
+            <text x="1032" y="652" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Lệnh: TyyMMddHHmmss | H | DEL</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- Detail Panel -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--card-border)] pb-3">
+          <div>
+            <h2 id="detail-title" class="text-base font-bold">Tổng quan toàn mạch</h2>
+            <p id="detail-subtitle" class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">Chọn một khối hoặc bộ lọc ở trên để xem bảng chân đấu nối và cơ chế hoạt động.</p>
+          </div>
+          <span id="detail-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">6 ngoại vi</span>
+        </div>
+        <div id="detail-body" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- TAB 2: INTERACTIVE EXECUTION FLOW (INTERRUPT VS POLLING)          -->
+    <!-- ================================================================= -->
+    <div id="tab-flow" class="hidden space-y-4">
+
+      <!-- Simulator Action Controls -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold">Mô phỏng thực thi CPU: Ngắt (Interrupt) vs Polling</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              Bấm các sự kiện bên dưới để thấy sự khác biệt: <span class="font-semibold text-[var(--warning)]">⚡ NGẮT</span> chen ngang dừng ngay <span class="mono">App_Loop()</span>; còn <span class="font-semibold text-[var(--primary)]">🔍 POLLING</span> phải đợi vòng lặp chạy đúng tới bước đó mới phát hiện.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-run" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] border border-[var(--primary)] cursor-pointer transition">⏸ Tạm dừng</button>
+            <button id="btn-step" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer transition">⏭ Chạy 1 bước</button>
+            <button id="btn-reset" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] hover:border-[var(--error)] cursor-pointer transition">↺ Reset</button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-[var(--card-border)]">
+          <button id="ev-btn-b1" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--warning)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-85 cursor-pointer transition">⚡ Bấm nút B1 (EXTI0)</button>
+          <button id="ev-tim6" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--warning)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-85 cursor-pointer transition">⚡ Ngắt TIM6 (2 ms)</button>
+          <button id="ev-uart" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--warning)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-85 cursor-pointer transition">⚡ PC gửi lệnh "H" (UART RX)</button>
+          <span class="hidden sm:inline-block w-px h-6 bg-[var(--border)] self-center mx-0.5"></span>
+          <button id="ev-rfid" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--primary)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-85 cursor-pointer transition">🔍 Quét thẻ RFID (Polling)</button>
+          <button id="ev-weight" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--primary)] bg-[var(--background)] text-[var(--foreground)] hover:opacity-85 cursor-pointer transition">🔍 Đặt vật 0.65 kg (Polling)</button>
+          <button id="ev-clear-weight" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer transition">Nhấc vật ra (0 kg)</button>
+        </div>
+      </div>
+
+      <!-- LANE 1: INTERRUPTS -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold border border-[var(--warning)] text-[var(--warning)] bg-[var(--background)]">LÀN 1: NGẮT PHẦN CỨNG (ISR)</span>
+            <span class="text-xs text-[var(--muted-foreground)]">Chạy chen ngang tức thì, thật ngắn — chỉ cập nhật cờ/biến <span class="mono">volatile</span> rồi thoát ngay.</span>
+          </div>
+          <span id="cpu-state-pill" class="px-2.5 py-1 rounded-full text-xs font-semibold border border-[var(--primary)] bg-[var(--background)] text-[var(--primary)]">CPU đang chạy: App_Loop()</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div id="isr-exti0" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-bold text-[var(--chart-3)]">EXTI0 • Nút B1</span>
+              <span class="text-xs mono text-[var(--muted-foreground)]">prio 0</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Chống dội 200 ms → tăng biến <span class="mono text-[var(--foreground)]">unit</span> (kg/g/lbs).</p>
+          </div>
+
+          <div id="isr-tim6" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-bold text-[var(--chart-5)]">TIM6 • mỗi 2 ms</span>
+              <span class="text-xs mono text-[var(--muted-foreground)]">prio 0</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Gọi <span class="mono text-[var(--foreground)]">Led_Scan()</span> đảo LED chục/đơn vị qua thanh ghi <span class="mono">BSRR</span>.</p>
+          </div>
+
+          <div id="isr-uart" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-bold text-[var(--chart-6)]">USART1 RX</span>
+              <span class="text-xs mono text-[var(--muted-foreground)]">prio 0</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Gom byte tới <span class="mono">\r</span> → bật <span class="mono text-[var(--foreground)]">rx_ready=1</span> &amp; gài lại <span class="mono">Receive_IT</span>.</p>
+          </div>
+
+          <div id="isr-systick" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-bold text-[var(--muted-foreground)]">SysTick • mỗi 1 ms</span>
+              <span class="text-xs mono text-[var(--muted-foreground)]">prio 15</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Tăng <span class="mono text-[var(--foreground)]">HAL_GetTick()</span> làm đồng hồ nền cho các hàm polling.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- BRIDGE: SHARED VOLATILE VARIABLES -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-bold text-[var(--foreground)]">Cầu nối dữ liệu chia sẻ giữa Ngắt &amp; App_Loop() (RAM / volatile)</span>
+          <span id="pending-hw" class="text-xs text-[var(--muted-foreground)]">Đang chờ ngoài phần cứng: không có</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <div id="var-unit" class="step-card bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-2.5">
+            <div class="text-[var(--muted-foreground)] mono">volatile unit</div>
+            <div id="val-unit" class="font-bold mono text-sm mt-0.5 text-[var(--foreground)]">kg</div>
+          </div>
+          <div id="var-led" class="step-card bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-2.5">
+            <div class="text-[var(--muted-foreground)] mono">led_kg / dp</div>
+            <div id="val-led" class="font-bold mono text-sm mt-0.5 text-[var(--chart-5)]">0.0 (đv)</div>
+          </div>
+          <div id="var-rx" class="step-card bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-2.5">
+            <div class="text-[var(--muted-foreground)] mono">rx_ready / cmd</div>
+            <div id="val-rx" class="font-bold mono text-sm mt-0.5 text-[var(--foreground)]">0 ("")</div>
+          </div>
+          <div id="var-card" class="step-card bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-2.5">
+            <div class="text-[var(--muted-foreground)] mono">card_active</div>
+            <div id="val-card" class="font-bold mono text-sm mt-0.5 text-[var(--foreground)]">0 (trống)</div>
+          </div>
+          <div id="var-weight" class="step-card bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-2.5">
+            <div class="text-[var(--muted-foreground)] mono">weight / stable</div>
+            <div id="val-weight" class="font-bold mono text-sm mt-0.5 text-[var(--foreground)]">0 g (ổn định)</div>
+          </div>
+          <div id="var-tick" class="step-card bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-2.5">
+            <div class="text-[var(--muted-foreground)] mono">HAL_GetTick()</div>
+            <div id="val-tick" class="font-bold mono text-sm mt-0.5 text-[var(--primary)]">0 ms</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LANE 2: MAIN SUPERLOOP -->
+      <div id="main-lane" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 transition-opacity">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md text-xs font-bold border border-[var(--primary)] text-[var(--primary)] bg-[var(--background)]">LÀN 2: VÒNG LẶP CHÍNH App_Loop() (POLLING)</span>
+            <span class="text-xs text-[var(--muted-foreground)]">Không dùng <span class="mono">HAL_Delay()</span> — quay liên tục qua 6 bước rồi lặp lại.</span>
+          </div>
+          <span class="text-xs mono text-[var(--muted-foreground)]">while (1) &#123; App_Loop(); &#125;</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div id="step-0" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold">1. Command_Poll()</span>
+              <span class="text-xs mono text-[var(--chart-6)]">Cờ từ Ngắt</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Nếu <span class="mono">rx_ready == 1</span>: thực thi lệnh <span class="mono">T</span> (đặt giờ), <span class="mono">H</span> (xuất CSV), <span class="mono">DEL</span> (xóa Flash).</p>
+          </div>
+
+          <div id="step-1" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold">2. Card_Poll()</span>
+              <span class="text-xs mono text-[var(--chart-2)]">Polling 100 ms</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Đủ 100 ms thì hỏi RC522 qua SPI4. Có thẻ → lưu UID, nghỉ 2 s, bật <span class="mono">card_active = 1</span> (hạn 30 s).</p>
+          </div>
+
+          <div id="step-2" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold">3. Scale_Poll() → Save</span>
+              <span class="text-xs mono text-[var(--chart-1)]">Polling PE1</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Nếu <span class="mono">PE1=LOW</span>: đọc 25 xung HX711 → <span class="mono">Led_Show()</span> → <span class="mono">Pc_Weight(0)</span> → đủ 3 điều kiện thì <span class="mono">Save_Weighing()</span> vào Flash.</p>
+          </div>
+
+          <div id="step-3" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold">4. Check hạn thẻ 30 s</span>
+              <span class="text-xs mono text-[var(--muted-foreground)]">HAL_GetTick()</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Quá 30 s chưa cân xong → tắt <span class="mono">card_active = 0</span>, báo <span class="mono">"Het gio, quet lai"</span>.</p>
+          </div>
+
+          <div id="step-4" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold">5. Check nút B1</span>
+              <span class="text-xs mono text-[var(--chart-3)]">unit != shown_unit</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Thấy biến <span class="mono">unit</span> đã bị EXTI0 đổi → cập nhật ngay LED, gửi lại UART và ép vẽ LCD tức thì.</p>
+          </div>
+
+          <div id="step-5" class="step-card bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold">6. Cập nhật LCD</span>
+              <span class="text-xs mono text-[var(--chart-4)]">Polling 500 ms</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-snug">Đọc RTC <span class="mono">Now()</span> (Time trước, Date sau) và gọi <span class="mono">Lcd_Line()</span> — chỉ vẽ lại dòng thay đổi.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Execution Trace Log + Summary Note -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold">Nhật ký thực thi CPU (Trace Log)</h3>
+            <span class="text-xs text-[var(--muted-foreground)]">Mới nhất ở trên cùng</span>
+          </div>
+          <div id="trace-log" class="bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-2.5 space-y-1.5 max-h-[240px] overflow-y-auto text-xs mono"></div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <h3 class="text-sm font-bold">Câu chốt ăn điểm khi bảo vệ</h3>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Nhóm áp dụng mô hình <span class="font-semibold text-[var(--foreground)]">"Ngắt ngắn — Xử lý ở Main"</span>: 3 ngắt <span class="mono">EXTI0</span>, <span class="mono">TIM6</span>, <span class="mono">USART1</span> cùng mức ưu tiên <span class="mono">0</span> nên hàm ngắt chỉ bật cờ hoặc đổi biến <span class="mono">volatile</span> rồi thoát ngay. Các việc nặng (vẽ LCD, xuất CSV, xóa Flash 1–2 s) đều đẩy ra <span class="mono">App_Loop()</span> để không làm treo LED 2 ms và không mất byte UART.
+          </p>
+          <div class="border-t border-[var(--card-border)] pt-2.5 space-y-1 text-xs">
+            <div class="flex items-center justify-between"><span class="text-[var(--muted-foreground)]">Cân đã lưu vào Flash:</span><span id="val-records" class="font-bold mono text-[var(--success)]">0 bản ghi</span></div>
+            <div class="flex items-center justify-between"><span class="text-[var(--muted-foreground)]">Trạng thái LCD:</span><span id="val-status" class="font-semibold text-[var(--primary)]">Moi quet the</span></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // TAB SWITCHING
+    // =========================================================================
+    const tabBtns = document.querySelectorAll(".tab-btn");
+    const tabSchematic = document.getElementById("tab-schematic");
+    const tabFlow = document.getElementById("tab-flow");
+    const schematicControls = document.getElementById("schematic-controls");
+
+    function switchTab(name) {
+      const isSchematic = name === "schematic";
+      tabSchematic.classList.toggle("hidden", !isSchematic);
+      schematicControls.classList.toggle("hidden", !isSchematic);
+      tabFlow.classList.toggle("hidden", isSchematic);
+      tabBtns.forEach(b => {
+        const active = b.dataset.tab === name;
+        b.className = "tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer " + (
+          active
+            ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+            : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+        );
+      });
+    }
+    tabBtns.forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+    switchTab("schematic");
+
+    // =========================================================================
+    // TAB 1: SCHEMATIC FILTERS & DETAILS
+    // =========================================================================
+    const MODULES = {
+      all: {
+        title: "Tổng quan toàn mạch",
+        subtitle: "3 khối đầu vào (trái), STM32F429ZIT6 trung tâm (RTC nội + Flash Sector 23) và 3 khối đầu ra/giao tiếp (phải).",
+        badge: "6 ngoại vi",
+        summaryCards: [
+          {
+            name: "Đấu nối ngoài (nét liền)",
+            text: "Loadcell + HX711 (PE0, PE1), RFID RC522 (SPI4: PE2/4/5/6), 2 LED 7 thanh qua 8 điện trở hạn dòng và 2 MOSFET Q1/Q2 (PE8..15, PG2, PG3)."
+          },
+          {
+            name: "Có sẵn trên kit (nét đứt)",
+            text: "Màn hình LCD ILI9341 (SPI5), nút bấm B1 (PA0), thạch anh HSE 8 MHz (kéo CPU 180 MHz & TIM5 90 MHz), cổng USB ST-LINK VCP (USART1)."
+          },
+          {
+            name: "Lưu ý khi bảo vệ",
+            text: "RC522 tuyệt đối chỉ cấp 3.3V. Kit chưa gắn sẵn thạch anh X2 (32.768 kHz) và pin CR2032 VBAT nên rút điện mất giờ RTC (RESET vẫn giữ nhờ cờ 0x32F2)."
+          }
+        ]
+      },
+      irq: {
+        title: "Các ngoại vi dùng NGẮT (Interrupt)",
+        subtitle: "Các tín hiệu không được phép bỏ lỡ hoặc cần chu kỳ chính xác — đều chạy ở mức ưu tiên 0 (trừ SysTick = 15).",
+        badge: "⚡ 3 ngoại vi + SysTick",
+        summaryCards: [
+          {
+            name: "Nút B1 (PA0 → EXTI0)",
+            text: "Bấm nút cạnh lên nhảy vào ngắt ngay, chống dội 200 ms rồi đổi biến volatile unit. App_Loop() thấy đổi mới cập nhật LCD/LED/UART."
+          },
+          {
+            name: "LED 7 thanh (TIM6 mỗi 2 ms)",
+            text: "Led_Scan() chạy hoàn toàn trong ngắt TIM6 nên 2 chữ số sáng đều liên tục, không bao giờ nhấp nháy kể cả khi App_Loop() bận."
+          },
+          {
+            name: "USART1 RX (PA10 → HAL_UART_Receive_IT)",
+            text: "Nhận từng byte ở 115200 bps (~87 µs/byte) để không mất ký tự. Gặp '\\r' thì bật rx_ready = 1; chiều TX gửi lên PC vẫn dùng HAL_UART_Transmit (blocking)."
+          }
+        ]
+      },
+      poll: {
+        title: "Các ngoại vi dùng POLLING / BLOCKING",
+        subtitle: "Các cảm biến tốc độ chậm tự giữ trạng thái chờ CPU, cộng thêm chiều xuất/ghi dữ liệu bằng HAL blocking.",
+        badge: "🔍 HX711, RC522, LCD, RTC, TIM5",
+        summaryCards: [
+          {
+            name: "HX711 (PE0/PE1 — Polling mỗi vòng)",
+            text: "Scale_Poll() kiểm tra PE1 (DT): còn HIGH thì thoát ngay, LOW mới đọc 25 xung (trễ 1 µs cũng polling DWT->CYCCNT). Tốc độ 10 mẫu/giây."
+          },
+          {
+            name: "RFID RC522 (SPI4 — Polling 100 ms)",
+            text: "Card_Poll() cứ 100 ms gọi TM_MFRC522_Check(). Thẻ người dùng dí lâu ~0.5-1 s nên polling quá đủ, đỡ đi thêm dây IRQ."
+          },
+          {
+            name: "LCD, RTC & TIM5",
+            text: "App_Loop() đọc RTC Now() và cập nhật LCD mỗi 500 ms (SPI5 blocking). Riêng TIM5 polling cờ CC4IF (~0.25 s) chỉ khi bật máy và đặt giờ."
+          }
+        ]
+      },
+      hx711: {
+        title: "Loadcell 20 kg + Module HX711",
+        subtitle: "Đọc cảm biến lực bằng giao tiếp GPIO bit-banging, không dùng SPI/I2C phần cứng.",
+        badge: "🔍 Polling (mỗi vòng lặp)",
+        protocol: "GPIO Bit-bang (25 xung SCK), DWT->CYCCNT tạo trễ 1 µs, tốc độ 10 mẫu/giây",
+        pins: [
+          ["Loadcell E+", "HX711 E+", "Nguồn kích cầu Wheatstone"],
+          ["Loadcell E-", "HX711 E-", "Mass cầu Wheatstone"],
+          ["Loadcell A+", "HX711 A+", "Tín hiệu vi sai dương (cỡ mV)"],
+          ["Loadcell A-", "HX711 A-", "Tín hiệu vi sai âm (cỡ mV)"],
+          ["HX711 SCK", "STM32 PE0 (Out)", "Xuất 25 xung clock (24 bit + chọn kênh A, gain 128)"],
+          ["HX711 DT", "STM32 PE1 (In)", "Còn HIGH = chưa xong, LOW = có mẫu mới"],
+          ["HX711 VCC / GND", "3V / GND", "Cấp nguồn 3.3V và mass chung với kit"]
+        ],
+        note: "Hiệu chuẩn: COUNTS_PER_KG = -103920. Lọc trung bình trượt 10 mẫu (~1 s); độ lệch max - min < 20 g coi là đứng yên."
+      },
+      rfid: {
+        title: "Module đọc thẻ RFID RC522 (13.56 MHz)",
+        subtitle: "Định danh người cân bằng mã thẻ UID 4 byte qua SPI4.",
+        badge: "🔍 Polling (mỗi 100 ms)",
+        protocol: "SPI4 Master • Prescaler 16 → 2.8125 MHz • CS phần mềm",
+        pins: [
+          ["RC522 SCK", "STM32 PE2", "SPI4_SCK"],
+          ["RC522 MISO", "STM32 PE5", "SPI4_MISO"],
+          ["RC522 MOSI", "STM32 PE6", "SPI4_MOSI"],
+          ["RC522 SDA (SS)", "STM32 PE4 (Out)", "Chip Select (mức LOW = chọn RC522)"],
+          ["RC522 RST", "3V", "Kéo cứng mức cao để module hoạt động"],
+          ["RC522 3.3V / GND", "3V / GND", "TUYỆT ĐỐI KHÔNG cấp 5V — có thể cháy IC"]
+        ],
+        note: "Quét được thẻ: lưu UID 4 byte, nghỉ 2 s chống đọc lặp, đặt hạn 30 s chờ đặt vật lên cân (Card_Poll)."
+      },
+      btn: {
+        title: "Nút bấm B1 (User Button)",
+        subtitle: "Có sẵn trên bo kit STM32F429I-DISC1, dùng để chuyển đơn vị đo.",
+        badge: "⚡ Ngắt EXTI0 (ưu tiên 0)",
+        protocol: "GPIO_MODE_IT_RISING (ngắt cạnh lên khi nhấn nút)",
+        pins: [
+          ["Nút B1 (On-board)", "STM32 PA0", "EXTI0_IRQn → HAL_GPIO_EXTI_Callback()"],
+          ["Chu kỳ đơn vị", "kg → g → lbs → kg", "Cập nhật đồng bộ trên LCD, LED 7 thanh và UART"]
+        ],
+        note: "Chống dội phím 200 ms. Ngắt chỉ đổi biến volatile unit; việc cập nhật LCD/LED/UART để App_Loop() làm."
+      },
+      lcd: {
+        title: "Màn hình LCD ILI9341 (320×240)",
+        subtitle: "Có sẵn trên bo kit STM32F429I-DISC1, xoay ngang (SCREEN_HORIZONTAL_2).",
+        badge: "🔍 SPI5 Blocking",
+        protocol: "SPI5 Master • Prescaler 2 → 22.5 MHz • CS phần mềm",
+        pins: [
+          ["LCD SCK", "STM32 PF7", "SPI5_SCK (nối sẵn trên kit)"],
+          ["LCD MISO*", "STM32 PF8", "SPI5_MISO (CubeMX cấu hình, không đọc lại)"],
+          ["LCD MOSI (SDI)", "STM32 PF9", "SPI5_MOSI (đẩy dữ liệu pixel)"],
+          ["LCD CS", "STM32 PC2 (Out)", "Chip Select"],
+          ["LCD RST", "STM32 PD12 (Out)", "Reset phần cứng LCD"],
+          ["LCD DC (D/CX)", "STM32 PD13 (Out)", "0 = gửi lệnh, 1 = gửi dữ liệu màu"]
+        ],
+        note: "Lcd_Text() dựng cả nền + chữ trên 1 hàng buffer để không nháy; Lcd_Line() chỉ vẽ lại dòng thay đổi mỗi 500 ms."
+      },
+      led: {
+        title: "2 LED 7 thanh (Cathode chung)",
+        subtitle: "Hiển thị nhanh số cân bằng phương pháp quét luân phiên (multiplex).",
+        badge: "⚡ Ngắt TIM6 (mỗi 2 ms)",
+        protocol: "TIM6 @ 90 MHz, PSC = 89, Period = 1999 → 500 Hz (2 ms / chữ số)",
+        pins: [
+          ["PE8..PE15 (8 chân)", "Qua 8 điện trở → a..g, dp", "PE8=a, PE9=b, ..., PE14=g, PE15=dp"],
+          ["PG2", "MOSFET Q1 → COM Đơn vị", "Bật sáng LED hàng đơn vị"],
+          ["PG3", "MOSFET Q2 → COM Chục", "Bật sáng LED hàng chục"],
+          ["Source Q1, Q2", "GND", "Đóng mạch xuống mass cho LED cathode chung"]
+        ],
+        note: "Led_Scan() ghi BSRR theo thứ tự: Tắt cả 2 LED → Xuất mã đoạn mới → Bật 1 LED để chống lem bóng (ghosting). Quá 99 hiện '--'."
+      },
+      uart: {
+        title: "Máy tính PC — USART1 (ST-LINK USB VCP)",
+        subtitle: "Truyền thông hai chiều qua cáp USB nạp code, không cần mạch chuyển ngoài.",
+        badge: "⚡ Ngắt RX • 🔍 Blocking TX",
+        protocol: "115200 bps • 8 bit dữ liệu • Không parity • 1 stop bit (8N1)",
+        pins: [
+          ["STM32 PA9 (TX)", "ST-LINK → PC (RX)", "Gửi log cân, kết quả so sánh, xuất CSV lịch sử"],
+          ["STM32 PA10 (RX)", "ST-LINK ← PC (TX)", "Nhận từng byte bằng HAL_UART_Receive_IT() tới '\\r'"]
+        ],
+        note: "3 lệnh (kết thúc \\r, gõ $0D trên Hercules): TyyMMddHHmmss, H, DEL. Script datgio.ps1 gửi sớm 280 ms bù thời gian đo LSI."
+      }
+    };
+
+    const buttons = document.querySelectorAll(".filter-btn");
+    const nodes = document.querySelectorAll(".module-node");
+    const wires = document.querySelectorAll(".module-wire");
+    const titleEl = document.getElementById("detail-title");
+    const subEl = document.getElementById("detail-subtitle");
+    const badgeEl = document.getElementById("detail-badge");
+    const bodyEl = document.getElementById("detail-body");
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderButtonStyles(activeKey) {
+      buttons.forEach(btn => {
+        const isActive = btn.dataset.filter === activeKey;
+        btn.className = "filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer " + (
+          isActive
+            ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
+            : "bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:border-[var(--primary)]"
+        );
+      });
+    }
+
+    function matchesFilter(el, key) {
+      if (key === "all") return true;
+      if (key === "irq" || key === "poll") return el.dataset.mode === key;
+      return el.dataset.module === key;
+    }
+
+    function selectModule(key) {
+      if (!MODULES[key]) key = "all";
+      renderButtonStyles(key);
+
+      nodes.forEach(el => {
+        if (matchesFilter(el, key)) {
+          el.classList.remove("dimmed");
+          if (key !== "all") el.classList.add("active-glow");
+          else el.classList.remove("active-glow");
+        } else {
+          el.classList.add("dimmed");
+          el.classList.remove("active-glow");
+        }
+      });
+
+      wires.forEach(el => {
+        el.classList.toggle("dimmed", !matchesFilter(el, key));
+      });
+
+      const data = MODULES[key];
+      titleEl.textContent = data.title;
+      subEl.textContent = data.subtitle;
+      badgeEl.textContent = data.badge;
+
+      if (data.summaryCards) {
+        bodyEl.className = "grid grid-cols-1 md:grid-cols-3 gap-3";
+        bodyEl.innerHTML = data.summaryCards.map(c => `
+          <div class="bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-3 space-y-1">
+            <div class="text-xs font-bold text-[var(--foreground)]">${escapeHtml(c.name)}</div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(c.text)}</p>
+          </div>
+        `).join("");
+      } else {
+        const rows = data.pins.map(p => `
+          <tr class="border-t border-[var(--card-border)]">
+            <td class="py-1.5 pr-3 font-semibold mono text-xs text-[var(--foreground)] whitespace-nowrap">${escapeHtml(p[0])}</td>
+            <td class="py-1.5 pr-3 mono text-xs text-[var(--primary)] whitespace-nowrap">${escapeHtml(p[1])}</td>
+            <td class="py-1.5 text-xs text-[var(--muted-foreground)]">${escapeHtml(p[2])}</td>
+          </tr>
+        `).join("");
+
+        bodyEl.className = "grid grid-cols-1 lg:grid-cols-3 gap-4";
+        bodyEl.innerHTML = `
+          <div class="lg:col-span-2 overflow-x-auto bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-3">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="text-xs text-[var(--muted-foreground)]">
+                  <th class="pb-1.5 pr-3 font-semibold">Đầu 1</th>
+                  <th class="pb-1.5 pr-3 font-semibold">Đầu 2</th>
+                  <th class="pb-1.5 font-semibold">Chức năng / Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+          <div class="bg-[var(--background)] border border-[var(--card-border)] rounded-lg p-3 space-y-3">
+            <div>
+              <div class="text-xs font-bold text-[var(--foreground)] mb-1">Giao thức &amp; tốc độ</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed mono">${escapeHtml(data.protocol)}</p>
+            </div>
+            <div>
+              <div class="text-xs font-bold text-[var(--foreground)] mb-1">Lưu ý quan trọng</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(data.note)}</p>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    buttons.forEach(btn => btn.addEventListener("click", () => selectModule(btn.dataset.filter)));
+    nodes.forEach(node => {
+      node.addEventListener("click", () => {
+        const mod = node.dataset.module;
+        const already = document.querySelector(".filter-btn[data-filter='" + mod + "']").classList.contains("bg-[var(--primary)]");
+        selectModule(already ? "all" : mod);
+      });
+    });
+    selectModule("all");
+
+    // =========================================================================
+    // TAB 2: INTERACTIVE INTERRUPT VS POLLING SIMULATOR
+    // =========================================================================
+    const UNITS = ["kg", "g", "lbs"];
+    let sim = {};
+    let running = true;
+    let loopTimer = null;
+    let isrTimeout = null;
+
+    const traceEl = document.getElementById("trace-log");
+    const cpuPill = document.getElementById("cpu-state-pill");
+    const mainLane = document.getElementById("main-lane");
+    const btnRun = document.getElementById("btn-run");
+
+    function initSimState() {
+      sim = {
+        step: 0,
+        tick: 0,
+        unitIdx: 0,
+        shownUnitIdx: 0,
+        ledTens: false,
+        rxReady: 0,
+        rxLine: "",
+        cardPending: false,
+        cardActive: false,
+        cardDeadline: 0,
+        weightPending: 0,
+        weightG: 0,
+        stable: true,
+        records: 0,
+        status: "Moi quet the",
+        inIsr: false,
+        lastLcdTick: -500,
+        lastCardPoll: -100,
+        logs: []
+      };
+      renderSim();
+      addLog("INIT", "Hệ thống khởi động xong — CPU bắt đầu lặp App_Loop() (không HAL_Delay).", "info");
+    }
+
+    function formatLedValue(g, unit) {
+      if (unit === "g") return g > 99 ? "--" : String(g);
+      const v10 = unit === "kg"
+        ? Math.round(g / 100)
+        : Math.round(g * 10 / 453.59237);
+      if (v10 < 100) return (v10 / 10).toFixed(1);
+      return String(Math.round(v10 / 10));
+    }
+
+    function addLog(tag, msg, kind) {
+      const ts = String(sim.tick).padStart(5, "0") + "ms";
+      sim.logs.unshift({ ts, tag, msg, kind });
+      if (sim.logs.length > 24) sim.logs.pop();
+      renderLogs();
+    }
+
+    function renderLogs() {
+      traceEl.innerHTML = sim.logs.map(l => {
+        const tagColor = l.kind === "irq"
+          ? "text-[var(--warning)] border-[var(--warning)]"
+          : l.kind === "save"
+          ? "text-[var(--success)] border-[var(--success)]"
+          : "text-[var(--primary)] border-[var(--primary)]";
+        return `
+          <div class="flex items-start gap-2 leading-snug border-b border-[var(--card-border)] pb-1 last:border-b-0">
+            <span class="text-[var(--muted-foreground)] shrink-0">${escapeHtml(l.ts)}</span>
+            <span class="px-1.5 rounded border text-xs font-bold shrink-0 ${tagColor}">${escapeHtml(l.tag)}</span>
+            <span class="text-[var(--foreground)]">${escapeHtml(l.msg)}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function flashEl(id, cls) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.add(cls);
+      setTimeout(() => el.classList.remove(cls), 550);
+    }
+
+    function renderSim() {
+      for (let i = 0; i < 6; i++) {
+        document.getElementById("step-" + i).classList.toggle("step-active", !sim.inIsr && i === sim.step);
+      }
+      mainLane.classList.toggle("paused-lane", sim.inIsr);
+
+      const u = UNITS[sim.unitIdx];
+      document.getElementById("val-unit").textContent = u + (sim.unitIdx !== sim.shownUnitIdx ? " (chưa vẽ)" : "");
+      document.getElementById("val-led").textContent = formatLedValue(sim.weightG, UNITS[sim.shownUnitIdx]) + (sim.ledTens ? " (chục)" : " (đv)");
+      document.getElementById("val-rx").textContent = sim.rxReady + ' ("' + sim.rxLine + '")';
+      document.getElementById("val-card").textContent = sim.cardActive ? "1 (43B78234)" : "0 (trống)";
+      document.getElementById("val-weight").textContent = sim.weightG + " g (" + (sim.stable ? "ổn định" : "đang rung") + ")";
+      document.getElementById("val-tick").textContent = sim.tick + " ms";
+      document.getElementById("val-records").textContent = sim.records + " bản ghi";
+      document.getElementById("val-status").textContent = sim.status;
+
+      const pend = [];
+      if (sim.cardPending) pend.push("thẻ RFID đang dí ở RC522");
+      if (sim.weightPending !== sim.weightG) pend.push("tải mới " + sim.weightPending + " g ở HX711");
+      document.getElementById("pending-hw").textContent = "Đang chờ ngoài phần cứng: " + (pend.length ? pend.join(", ") : "không có");
+    }
+
+    function triggerInterrupt(isrId, label, actionFn) {
+      sim.inIsr = true;
+      cpuPill.textContent = "⚡ CPU tạm dừng App_Loop() → chạy " + label;
+      cpuPill.className = "px-2.5 py-1 rounded-full text-xs font-semibold border border-[var(--warning)] bg-[var(--background)] text-[var(--warning)]";
+      document.querySelectorAll("[id^='isr-']").forEach(el => el.classList.remove("isr-active"));
+      document.getElementById(isrId).classList.add("isr-active");
+
+      actionFn();
+      renderSim();
+
+      clearTimeout(isrTimeout);
+      isrTimeout = setTimeout(() => {
+        sim.inIsr = false;
+        document.getElementById(isrId).classList.remove("isr-active");
+        cpuPill.textContent = "CPU đang chạy: App_Loop()";
+        cpuPill.className = "px-2.5 py-1 rounded-full text-xs font-semibold border border-[var(--primary)] bg-[var(--background)] text-[var(--primary)]";
+        renderSim();
+      }, 650);
+    }
+
+    function advanceMainStep() {
+      if (sim.inIsr) return;
+      sim.tick += 25;
+
+      switch (sim.step) {
+        case 0: // Command_Poll
+          if (sim.rxReady) {
+            const cmd = sim.rxLine;
+            sim.rxReady = 0;
+            sim.rxLine = "";
+            flashEl("var-rx", "flag-flash");
+            addLog("POLLING", "Command_Poll() thấy rx_ready=1 → thực thi lệnh \"" + cmd + "\", xuất " + sim.records + " dòng CSV qua USART1 TX.", "poll");
+          }
+          break;
+        case 1: // Card_Poll
+          if (sim.tick - sim.lastCardPoll >= 100) {
+            sim.lastCardPoll = sim.tick;
+            if (sim.cardPending) {
+              sim.cardPending = false;
+              sim.cardActive = true;
+              sim.cardDeadline = sim.tick + 30000;
+              sim.status = "Moi buoc len can";
+              flashEl("var-card", "flag-flash");
+              addLog("POLLING", "Card_Poll() hỏi SPI4 → đọc được thẻ 43B78234! Bật card_active=1 (hạn 30 s, nghỉ 2 s).", "poll");
+            }
+          }
+          break;
+        case 2: // Scale_Poll
+          if (sim.weightPending !== sim.weightG) {
+            sim.weightG = sim.weightPending;
+            sim.stable = true;
+            flashEl("var-weight", "flag-flash");
+            flashEl("var-led", "flag-flash");
+            addLog("POLLING", "Scale_Poll() thấy PE1=LOW → đọc 25 xung HX711 = " + sim.weightG + " g, cập nhật led_kg.", "poll");
+            if (sim.cardActive && sim.stable && sim.weightG >= 100) {
+              sim.cardActive = false;
+              sim.records++;
+              sim.status = sim.records === 1 ? "Da luu lan dau" : "Da luu (+0.00)";
+              flashEl("var-card", "flag-flash");
+              addLog("FLASH", "Save_Weighing(): đủ 3 điều kiện → ghi Record 16 byte (magic 0xCA4D) vào Sector 23 & tắt card_active=0.", "save");
+            }
+          }
+          break;
+        case 3: // 30s timeout
+          if (sim.cardActive && sim.tick > sim.cardDeadline) {
+            sim.cardActive = false;
+            sim.status = "Het gio, quet lai";
+            addLog("POLLING", "Thẻ quá 30 s chưa cân → hủy card_active=0.", "poll");
+          }
+          break;
+        case 4: // Check unit change
+          if (sim.unitIdx !== sim.shownUnitIdx) {
+            sim.shownUnitIdx = sim.unitIdx;
+            flashEl("var-unit", "flag-flash");
+            flashEl("var-led", "flag-flash");
+            addLog("POLLING", "Bước 5 thấy unit != shown_unit → cập nhật ngay LED, UART và ép vẽ LCD sang \"" + UNITS[sim.unitIdx] + "\".", "poll");
+          }
+          break;
+        case 5: // LCD 500 ms
+          if (sim.tick - sim.lastLcdTick >= 500) {
+            sim.lastLcdTick = sim.tick;
+            addLog("POLLING", "Đủ 500 ms → đọc RTC Now() (Time trước, Date sau) và gọi Lcd_Line() cập nhật các dòng đổi.", "poll");
+          }
+          break;
+      }
+
+      sim.step = (sim.step + 1) % 6;
+      renderSim();
+    }
+
+    function startLoop() {
+      clearInterval(loopTimer);
+      loopTimer = setInterval(() => {
+        if (running && !tabFlow.classList.contains("hidden")) {
+          advanceMainStep();
+        }
+      }, 850);
+    }
+
+    btnRun.addEventListener("click", () => {
+      running = !running;
+      btnRun.textContent = running ? "⏸ Tạm dừng" : "▶ Chạy tiếp";
+    });
+    document.getElementById("btn-step").addEventListener("click", () => advanceMainStep());
+    document.getElementById("btn-reset").addEventListener("click", () => initSimState());
+
+    document.getElementById("ev-btn-b1").addEventListener("click", () => {
+      triggerInterrupt("isr-exti0", "EXTI0 (Nút B1)", () => {
+        sim.unitIdx = (sim.unitIdx + 1) % 3;
+        flashEl("var-unit", "flag-flash");
+        addLog("NGẮT", "EXTI0 tạm dừng App_Loop(), đổi unit → \"" + UNITS[sim.unitIdx] + "\" rồi thoát ngay (chờ Bước 5 vẽ lại).", "irq");
+      });
+    });
+
+    document.getElementById("ev-tim6").addEventListener("click", () => {
+      triggerInterrupt("isr-tim6", "TIM6 (Led_Scan)", () => {
+        sim.ledTens = !sim.ledTens;
+        flashEl("var-led", "flag-flash");
+        addLog("NGẮT", "TIM6 tạm dừng App_Loop(), đảo sang LED hàng " + (sim.ledTens ? "chục (PG3)" : "đơn vị (PG2)") + " rồi quay lại ngay.", "irq");
+      });
+    });
+
+    document.getElementById("ev-uart").addEventListener("click", () => {
+      triggerInterrupt("isr-uart", "USART1 RX", () => {
+        sim.rxLine = "H";
+        sim.rxReady = 1;
+        flashEl("var-rx", "flag-flash");
+        addLog("NGẮT", "USART1 RX nhận 'H' + '\\r' → bật rx_ready=1, gài lại Receive_IT (chờ Bước 1 thực thi).", "irq");
+      });
+    });
+
+    document.getElementById("ev-rfid").addEventListener("click", () => {
+      sim.cardPending = true;
+      renderSim();
+      addLog("SỰ KIỆN", "Thẻ 43B78234 đặt trước RC522 — KHÔNG gây ngắt, phải chờ tới Bước 2 Card_Poll()!", "poll");
+    });
+
+    document.getElementById("ev-weight").addEventListener("click", () => {
+      sim.weightPending = 650;
+      renderSim();
+      addLog("SỰ KIỆN", "Đặt vật 0.65 kg lên cân — KHÔNG gây ngắt, phải chờ tới Bước 3 Scale_Poll()!", "poll");
+    });
+
+    document.getElementById("ev-clear-weight").addEventListener("click", () => {
+      sim.weightPending = 0;
+      renderSim();
+      addLog("SỰ KIỆN", "Nhấc vật ra (0 g) — chờ Bước 3 Scale_Poll() đọc lại HX711.", "poll");
+    });
+
+    // Theme toggle (standalone browser Dark / Light)
+    const themeToggle = document.getElementById("theme-toggle");
+    themeToggle.addEventListener("click", () => {
+      const isLight = document.documentElement.classList.toggle("light");
+      themeToggle.textContent = isLight ? "🌙 Tối" : "☀️ Sáng";
+    });
+
+    initSimState();
+    startLoop();
+  </script>
+</body>
+</html>
