@@ -52,6 +52,8 @@ __Sản phẩm:__
 
 STM32F429ZIT6 là bộ điều khiển trung tâm: thu dữ liệu từ HX711, nhận mã thẻ từ RC522, xử lý, lưu trữ rồi đưa kết quả ra LED 7 thanh, LCD và máy tính.
 
+> **Sơ đồ mạch & mô phỏng luồng Ngắt/Polling tương tác:** [Xem trực tuyến trên GitHub Pages](https://dungnt512.github.io/20261_HeNhung_CanSucKhoe/)
+
 ```mermaid
 flowchart LR
     LC[Loadcell] --> HX[HX711]
